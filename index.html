@@ -847,7 +847,7 @@
     return m;
   }
 
-  // 溝通板：建議首批是頂端固定的一排核心詞（白底），其他組依序用五個類別色；資料庫裡句庫以外的內容放最後
+  // 溝通板：first: true 的那組是頂端固定的一排核心詞（白底），其他組依序用五個類別色；資料庫裡句庫以外的內容放最後
   function renderBank() {
     const counts = labelCounts();
     const inBank = new Set(PHRASES.flatMap((c) => c.items));
@@ -894,7 +894,7 @@
     updateRecBtn();
   }
 
-  // 挑少人錄的：越少人錄過越容易被抽到，建議首批的權重加倍
+  // 挑少人錄的：越少人錄過越容易被抽到，first: true 那組的權重加倍
   $("gRandom").addEventListener("click", () => {
     const counts = labelCounts();
     let pool = PHRASES.flatMap((c) => c.items.map((p) => ({ p, first: !!c.first })));
