@@ -66,12 +66,14 @@ Google Apps Script（Code.gs）
 | `assets/config.js` | 公開設定：資料 repo、後端網址、隱私政策版本、保存年限、隱私權請求表單網址 |
 | `assets/phrases.js` | 常用句庫（草稿） |
 | `assets/style.css` | 全部樣式；未登入時 `body.locked` / `html.prelock` 隱藏內容 |
-| `index.html` | 前台：引導錄影、上傳影片、辨識測試 |
+| `index.html` | 前台：引導錄影、上傳影片、辨識測試（含實測模式） |
+| `assets/trials.js` | 實測紀錄 `LR.trials`：每次辨識記下目標詞、結果、對不對，算每詞正確率，匯出 CSV／JSON、匯入合併。**只存在瀏覽器 localStorage（`lr-trials-v1`），不經後端、登出也不會清掉** |
 | `report.html` | 後台：KPI、混淆矩陣、嘴型重播、資料集、使用統計、樣本清單、匯出、刪除 |
 | `schedule.html` / `log.html` / `architecture.html` | 日程、日誌、系統架構說明 |
 | `privacy.html` | 隱私權與使用規範（**唯一不用登入就能看**的頁面） |
 | `apps-script/Code.gs` | 後端（需整份貼到 Apps Script，設定在指令碼屬性） |
 | `tests/backend.test.js` | 後端自動測試：`node tests/backend.test.js` |
+| `tests/trials.test.js` | 實測紀錄自動測試：`node tests/trials.test.js` |
 
 ---
 
