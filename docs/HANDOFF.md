@@ -52,7 +52,7 @@ Google Apps Script（Code.gs）
 
 1. **引導錄影**（`index.html` 的 `tab-guide`）：`getUserMedia` 開前鏡頭 → 每 300ms `LR.checkFrame` 做對位檢查 → 錄影時以 `requestVideoFrameCallback`（沒有就用 `requestAnimationFrame`）逐格 `LR.analyzeFrame` 抓特徵，記下「偵測完成時」距離開始錄影的毫秒數 → `LR.fromLiveSamples` 以每 40ms 一個取樣點，取**時間 ≤ 取樣點的最後一格**（不是最接近的一格；格子不夠新時也不會算漏抓，見 SECURITY.md）→ 「只錄嘴巴」開啟時，MediaRecorder 錄的是 `#gCrop` canvas 的 `captureStream`（跟著嘴巴裁切），否則錄原始鏡頭串流。樣本的 `quality.source` 記為 `"live"`。
 2. **上傳影片**（`tab-upload`）：選現成影片 → `LR.extract` 用 `<video>` 逐格 seek 到 `(i+0.5)/25` 秒抓特徵（`quality.source` 記為 `"file"`；引導錄影的影片已帶 `q.pre`，會跳過這步）→ `LR.drive.upload`（base64）→ `LR.gh.putSample`。存樣本失敗時：團隊模式由後端把剛上傳的影片丟進垃圾桶，開發者模式由前端呼叫 `trash`。
-3. **後台報告**（`report.html`）：讀全部樣本 → `LR.distanceMatrix` 兩兩 DTW（O(N²)）→ 留一法／跨錄製者評估 → 圖表、嘴型重播、匯出、使用統計。
+3. **後台報告**（`report.html`）：讀全部樣本 → `LR.distanceMatrix` 兩兩 DTW（O(N²)）→ 留一法／跨錄製者／8:2 切分評估（`LR.splitSamples` 依「內容 × 錄製者」分層，用樣本 id＋seed 的雜湊決定分組，重新載入不會變；重切只重用距離表，不再跑 DTW）→ 圖表、嘴型重播、匯出、使用統計。
 4. **日程**（`schedule.html`）：以「操作」送後端（`scheduleOp`），後端加鎖讀最新 `schedule.json` 再套用、寫回。
 5. **日誌**（`log.html`）：手寫日誌一篇一檔；系統活動是解析資料 repo 的 commit 訊息（後端寫 commit 前會把使用者字串裡的 `・（）()` 拿掉，避免偽造）。
 
@@ -151,6 +151,7 @@ Google Apps Script（Code.gs）
 
 ```bash
 node tests/backend.test.js
+node tests/split.test.js   # 8:2 切分與評估（前端純計算）
 ```
 
 用假的 Apps Script 環境跑 79 項檢查（含 Turnstile 登入與通行證、登入名額、鎖忙碌時拒絕）。Node 裡請求是一個一個跑，**沒辦法驗證加鎖在真正同時送出時的效果**，這部分要另外部署測試版實測。
