@@ -584,17 +584,55 @@
     return D;
   };
 
-  /** mode = "loo"（留一法）或 "cross"（跨錄製者：只用其他人的範本）。 */
-  LR.evaluate = function (samples, D, mode) {
+  /**
+   * 8:2 切分：每個「內容 × 錄製者」各自打散，取 20% 當評估、其餘當訓練（範本）。
+   * 例：每人每詞 30 段 → 24 段訓練、6 段評估。只有 1 段的組合全部放訓練。
+   * 用樣本 id ＋ seed 的雜湊決定順序，所以同一個 seed 每次重新載入、新增別的樣本，原本的分組都不會變。
+   * 回傳和 samples 同長度的陣列，值為 "train" 或 "test"。
+   */
+  LR.splitSamples = function (samples, opts) {
+    const o = opts || {};
+    const testRatio = o.testRatio == null ? 0.2 : o.testRatio;
+    const seed = String(o.seed == null ? 1 : o.seed);
+    const hash = (str) => {           // FNV-1a 32-bit
+      let h = 0x811c9dc5;
+      for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 0x01000193) >>> 0; }
+      return h;
+    };
+    const groups = new Map();
+    samples.forEach((s, i) => {
+      const key = s.label + "\u0000" + (s.speaker || "");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(i);
+    });
+    const out = samples.map(() => "train");
+    for (const idx of groups.values()) {
+      if (idx.length < 2) continue;
+      const nTest = Math.min(idx.length - 1, Math.max(1, Math.round(idx.length * testRatio)));
+      idx.map((i) => ({ i, h: hash(seed + ":" + samples[i].id) }))
+        .sort((a, b) => a.h - b.h || (samples[a.i].id < samples[b.i].id ? -1 : 1))
+        .slice(0, nTest).forEach((x) => { out[x.i] = "test"; });
+    }
+    return out;
+  };
+
+  /**
+   * mode = "loo"（留一法）、"cross"（跨錄製者：只用其他人的範本）
+   * 或 "split"（8:2：只評估 split[i] === "test" 的樣本，範本只用 "train" 的樣本）。
+   */
+  LR.evaluate = function (samples, D, mode, split) {
     const n = samples.length, out = [];
+    if (mode === "split" && (!split || split.length !== n)) throw new Error("8:2 評估需要先切分樣本");
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       if (mode === "cross" && !s.speaker) continue;
+      if (mode === "split" && split[i] !== "test") continue;
       let best = -1, bd = Infinity, hasTruth = false;
       for (let j = 0; j < n; j++) {
         if (j === i) continue;
         const o = samples[j];
         if (mode === "cross" && (!o.speaker || o.speaker === s.speaker)) continue;
+        if (mode === "split" && split[j] !== "train") continue;
         if (o.label === s.label) hasTruth = true;
         const d = D[i * n + j];
         if (d < bd) { bd = d; best = j; }
