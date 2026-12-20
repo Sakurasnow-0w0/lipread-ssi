@@ -991,11 +991,12 @@ body.on-guide .col-side { display: none; }
 /* 鏡頭＋字幕條＝同一塊螢幕。寬度跟著可用高度走：錄影鍵一定在第一屏 */
 .rec-screen { --chrome: 400px; margin: 0 auto; width: min(100%, calc((100svh - var(--chrome)) * 3 / 4)); min-width: 240px; }
 .cam { position: relative; aspect-ratio: 3 / 4; background: var(--cam-bg); border-radius: 14px 14px 0 0; overflow: hidden; }
+.cam-stage { position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; transform: translate(-50%, -50%); transform-origin: center center; will-change: transform; }
 /* 影片絕對定位填滿框：避免影片尺寸還沒載入時，鏡像翻轉以錯誤的中心點翻過去而偏左 */
 .cam video, .cam-lips { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
 .cam-lips { pointer-events: none; }
 .cam:not(.on) .cam-lips { display: none; }
-.cam-oval { position: absolute; left: 50%; top: 45%; height: 64%; aspect-ratio: 3 / 4; translate: -50% -50%; border: 3px dashed rgba(255, 255, 255, 0.75); border-radius: 50%; pointer-events: none; transition: border-color .25s; display: none; }
+.cam-oval { position: absolute; left: 50%; top: 38%; height: 50%; aspect-ratio: 4 / 5; translate: -50% -50%; border: 3px dashed rgba(255, 255, 255, 0.75); border-radius: 50%; pointer-events: none; transition: border-color .25s; display: none; }
 .cam.on .cam-oval { display: block; }
 /* 對準了：虛線變實線（不用綠色，綠色是「照護請求」的類別色） */
 .cam.ready .cam-oval { border-style: solid; border-color: #ffffff; }
@@ -1162,7 +1163,7 @@ body.on-guide .col-side { display: none; }
   .rec-main { position: sticky; top: 72px; }
   .rec-screen { --chrome: 380px; width: min(100%, 860px, calc((100svh - var(--chrome)) * 4 / 3)); }
   .cam { aspect-ratio: 4 / 3; }
-  .cam-oval { height: 72%; }
+  .cam-oval { top: 40%; height: 60%; }
   #gOpenBoard { display: none; }
   .rec-controls { max-width: 520px; }
   .rec-settings { grid-column: 1; grid-row: 1; flex-direction: column; align-items: flex-end; gap: 0; }
