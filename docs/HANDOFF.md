@@ -1,7 +1,7 @@
 # 交接審查文件：無聲溝通專題網站
 
 > 給接手審查或維護的人（或另一個 AI 工作階段）。
-> 最後更新：2026-11-20，後端 v5.2。對應的 commit 請看 `git log -1 -- docs/HANDOFF.md`（文件改版時一定會留下 commit）。
+> 最後更新：2026-12-20，後端 v5.2（前端更新至 PR #12）。對應的 commit 請看 `git log -1 -- docs/HANDOFF.md`（文件改版時一定會留下 commit）。
 
 ---
 
@@ -50,9 +50,9 @@ Google Apps Script（Code.gs）
 
 **主要流程**
 
-1. **引導錄影**（`index.html` 的 `tab-guide`）：`getUserMedia` 開前鏡頭 → 每 300ms `LR.checkFrame` 做對位檢查 → 錄影時以 `requestVideoFrameCallback`（沒有就用 `requestAnimationFrame`）逐格 `LR.analyzeFrame` 抓特徵，記下「偵測完成時」距離開始錄影的毫秒數 → `LR.fromLiveSamples` 以每 40ms 一個取樣點，取**時間 ≤ 取樣點的最後一格**（不是最接近的一格；格子不夠新時也不會算漏抓，見 SECURITY.md）→ 「只錄嘴巴」開啟時，MediaRecorder 錄的是 `#gCrop` canvas 的 `captureStream`（跟著嘴巴裁切），否則錄原始鏡頭串流。樣本的 `quality.source` 記為 `"live"`。
-2. **上傳影片**（`tab-upload`）：選現成影片 → `LR.extract` 用 `<video>` 逐格 seek 到 `(i+0.5)/25` 秒抓特徵（`quality.source` 記為 `"file"`；引導錄影的影片已帶 `q.pre`，會跳過這步）→ `LR.drive.upload`（base64）→ `LR.gh.putSample`。存樣本失敗時：團隊模式由後端把剛上傳的影片丟進垃圾桶，開發者模式由前端呼叫 `trash`。
-3. **後台報告**（`report.html`）：讀全部樣本 → `LR.distanceMatrix` 兩兩 DTW（O(N²)）→ 留一法／跨錄製者／8:2 切分評估（`LR.splitSamples` 依「內容 × 錄製者」分層，用樣本 id＋seed 的雜湊決定分組，重新載入不會變；重切只重用距離表，不再跑 DTW）→ 圖表、嘴型重播、匯出、使用統計。
+1. **引導錄影**（`index.html` 的 `tab-guide`）：溝通板選句（`phrases.js` 中 `first: true` 為頂端核心詞組，「挑少人錄的」會加權抽選）→ `getUserMedia` 開前鏡頭 → 依裝置效能動態調整間隔（90–300ms）執行 `LR.checkFrame` 做對位檢查（同時回傳 `lipPts` 供 `#gLips` 疊圖顯示、不錄進影片，以及 `face` 供 `#gStage` 自動平滑放大與置中對齊，上限 2.5 倍、影片貼邊時由橢圓框平滑貼合整顆頭中心，錄影期間鎖定畫面）→ 錄影時以 `requestVideoFrameCallback`（沒有就用 `requestAnimationFrame`）逐格 `LR.analyzeFrame` 抓特徵，記下「偵測完成時」距離開始錄影的毫秒數 → `LR.fromLiveSamples` 以每 40ms 一個取樣點，取**時間 ≤ 取樣點的最後一格**（不是最接近的一格；格子不夠新時也不會算漏抓，見 SECURITY.md）→ 「只錄嘴巴」開啟時，MediaRecorder 錄的是 `#gCrop` canvas 的 `captureStream`（跟著嘴巴裁切），否則錄原始鏡頭串流。樣本的 `quality.source` 記為 `"live"`。
+2. **上傳影片**（`tab-upload`）：選現成影片 → `LR.extract` 用 `<video>` 逐格 seek 到 `(i+0.5)/25` 秒抓特徵（`quality.source` 記為 `"file"`；引導錄影的影片已帶 `q.pre`，會跳過這步）→ 網路部分最多 2 段並行執行 `LR.drive.upload`（base64）→ `LR.gh.putSample`，並以兩層進度條顯示進度（實心＝伺服器已回覆完成、斜紋＝依實測速度估計；因 Apps Script 不回應 CORS 預檢，無法掛 `xhr.upload.onprogress`）。存樣本失敗時：團隊模式由後端把剛上傳的影片丟進垃圾桶，開發者模式由前端呼叫 `trash`。
+3. **分析報告**（`report.html`）：讀全部樣本（樣本內容快取於瀏覽器 IndexedDB `LR.blobStore`，登出時清空）→ `LR.distanceMatrix` 兩兩 DTW（O(N²)）→ 留一法／跨錄製者／8:2 切分評估（`LR.splitSamples` 依「內容 × 錄製者」分層，用樣本 id＋seed 的雜湊決定分組，重新載入不會變；重切只重用距離表，不再跑 DTW）→ 圖表、嘴型重播、匯出、使用統計。
 4. **日程**（`schedule.html`）：以「操作」送後端（`scheduleOp`），後端加鎖讀最新 `schedule.json` 再套用、寫回。
 5. **日誌**（`log.html`）：手寫日誌一篇一檔；系統活動是解析資料 repo 的 commit 訊息（後端寫 commit 前會把使用者字串裡的 `・（）()` 拿掉，避免偽造）。
 
@@ -62,12 +62,13 @@ Google Apps Script（Code.gs）
 
 | 檔案 | 重點 |
 |---|---|
-| `assets/core.js` | 共用模組（以一般 `<script>` 載入，全域 `window.LR`）。特徵擷取 `LR.extract` / `LR.analyzeFrame` / `LR.checkFrame` / `LR.fromLiveSamples`、前處理 `preprocess`、DTW `LR.dtw`、評估 `LR.evaluate` / `LR.summarize`、樣本驗證 `LR.validateSample`、GitHub 直連 `LR.gh`、後端呼叫 `LR.drive.call`、團隊模式 `LR.team` / `LR.mode`、`LR.api`（日程、日誌）、嘴型動畫 `LR.LipPlayer`、登入視窗與畫面鎖定 `LR.mountHeader`、知情同意 `LR.policy` / `buildConsentDialog` |
+| `assets/core.js` | 共用模組（以一般 `<script>` 載入，全域 `window.LR`）。特徵擷取 `LR.extract` / `LR.analyzeFrame` / `LR.checkFrame`（含 `lipPts` 與 `face`）/ `LR.fromLiveSamples`、前處理 `preprocess`、DTW `LR.dtw`、評估 `LR.evaluate` / `LR.summarize`、樣本驗證 `LR.validateSample`、GitHub 直連 `LR.gh`、後端呼叫 `LR.drive.call`、團隊模式 `LR.team` / `LR.mode`、`LR.api`（日程、日誌）、IndexedDB 快取 `LR.blobStore`、嘴型動畫 `LR.LipPlayer`、登入視窗與畫面鎖定 `LR.mountHeader`、知情同意 `LR.policy` / `buildConsentDialog`、介面小工具 `LR.icon` / `LR.confirm` / `LR.animateOut` / `LR.reducedMotion` |
 | `assets/config.js` | 公開設定：資料 repo、後端網址、隱私政策版本、保存年限、隱私權請求表單網址 |
-| `assets/phrases.js` | 常用句庫（草稿） |
-| `assets/style.css` | 全部樣式；未登入時 `body.locked` / `html.prelock` 隱藏內容 |
-| `index.html` | 前台：引導錄影、上傳影片、辨識測試 |
-| `report.html` | 後台：KPI、混淆矩陣、嘴型重播、資料集、使用統計、樣本清單、匯出、刪除 |
+| `assets/phrases.js` | 常用句庫；頂端 `first: true` 群組為 12 月實驗的 5 組兩字詞（你好、謝謝、不要、吃飯、喝水），改詞表後需重產楷體子集 |
+| `assets/fonts/wenkai-tc-subset.woff2`、`assets/fonts/kai-chars.js`、`tools/make-kai-subset.py` | 霞鶩文楷 TC 句庫子集字型（OFL-1.1）與產生工具；句子含未收字時整句改用黑體 |
+| `assets/style.css` | 全部樣式（含 `.pg-record` 溝通板色彩 token 與互動動畫、`.cam-stage` 縮放容器、自繪勾選框）；未登入時 `body.locked` / `html.prelock` 隱藏內容 |
+| `index.html` | 錄影頁（溝通板風格）：引導錄影、上傳影片、辨識測試 |
+| `report.html` | 分析報告：KPI、混淆矩陣、嘴型重播、資料集、使用統計、樣本清單、匯出、刪除 |
 | `schedule.html` / `log.html` / `architecture.html` | 日程、日誌、系統架構說明 |
 | `privacy.html` | 隱私權與使用規範（**唯一不用登入就能看**的頁面） |
 | `apps-script/Code.gs` | 後端（需整份貼到 Apps Script，設定在指令碼屬性） |
@@ -81,12 +82,12 @@ Google Apps Script（Code.gs）
 |---|---|---|---|
 | 未登入 | — | 只能看 `privacy.html`（前端畫面鎖定，**只是外觀**） | — |
 | 團隊 `team` | 輸入 `TEAM_CODE`（開了 Turnstile 時先通過人機驗證，換一張通行證） | 上傳、讀全部樣本／日誌／日程、新增、勾選、**修改任何人的待辦**（標題、截止日、負責人）、寫日誌 | `訪客：<自己填的名字>` |
-| 管理員 `admin` | 另輸入 `ADMIN_CODE` | 以上＋刪樣本、刪日誌、刪待辦、設定專題總截止日 | `管理員：<自己填的名字>` |
-| 開發者 `member` | 自己的 Fine-grained GitHub token | 等同管理員；前端也可直接打 GitHub API | GitHub 帳號 |
+| 管理員 `admin` | 另輸入 `ADMIN_CODE`（收在設定視窗「進階設定」內） | 以上＋刪樣本、刪日誌、刪待辦、設定專題總截止日 | `管理員：<自己填的名字>` |
+| 開發者 `member` | 自己的 Fine-grained GitHub token（網址帶 `?dev` 才顯示入口） | 等同管理員；前端也可直接打 GitHub API | GitHub 帳號 |
 
 **真正的保護在後端**：靜態頁面和程式碼是公開的，前端鎖定可以被繞過，但沒有通關碼呼叫不了後端。
 
-**存在瀏覽器裡的東西**：團隊通關碼（勾「記住」才放 localStorage，否則 sessionStorage）、管理員密碼（只放 sessionStorage）、通行證 `lr-session`（跟通關碼放同一處；管理員通行證一律只放 sessionStorage；過期前 2 分鐘就當作過期）、**開發者的 GitHub token（勾「記住」時放 localStorage）**、同意紀錄（localStorage，記著是誰同意的；登出、不同意、換名字都要重新同意）。
+**存在瀏覽器裡的東西**：團隊通關碼（勾「記住」才放 localStorage，否則 sessionStorage）、管理員密碼（只放 sessionStorage）、通行證 `lr-session`（跟通關碼放同一處；管理員通行證一律只放 sessionStorage；過期前 2 分鐘就當作過期）、**開發者的 GitHub token（勾「記住」時放 localStorage）**、同意紀錄（localStorage，記著是誰同意的；登出、不同意、換名字都要重新同意）、口型樣本快取（IndexedDB `LR.blobStore`，登出時清空）、錄影偏好（localStorage：`lr-repeat`、`lr-mouth-only`、`lr-show-lips`）。
 
 **指令碼屬性**：`ROOT_FOLDER_ID`、`GITHUB_TOKEN`、`TEAM_CODE`、`ADMIN_CODE`（建議 16 個字元以上的隨機字串，可用編輯器的 `makeCode` 函式產生）、`PRIVACY_VERSION`（有設時，後端拒收沒有同意這個版本的樣本）、`TURNSTILE_SECRET`（有設時開啟人機驗證）、`TURNSTILE_HOSTNAMES`（允許的網域，預設 `sakurasnow-0w0.github.io`）。
 
@@ -160,12 +161,12 @@ node tests/split.test.js   # 8:2 切分與評估（前端純計算）
 
 ```bash
 cd lipread-ssi
-python -m http.server 8766 --bind 127.0.0.1
+python -m http.server 8791 --bind 127.0.0.1
 ```
 
 0. **如果 `config.js` 已填 `turnstileSiteKey`**：本機測試時暫時改成 Cloudflare 的測試金鑰 `1x00000000000000000000AA`（一律通過）或 `3x00000000000000000000FF`（一定要勾選），**不要 commit**。正式金鑰綁定網域，在 127.0.0.1 會失敗。
 1. **用無痕視窗**，或先在 DevTools 清掉這個網址的 localStorage／sessionStorage。瀏覽器若記住了通關碼，頁面一載入就會連正式後端，來不及換成假後端。
-2. 開 `http://127.0.0.1:8766/`（不要用 `localhost`，Windows 可能先解析成 `::1` 而連不到）。
+2. 開 `http://127.0.0.1:8791/`（若 8766 埠被其他程式占用就改用 8791；不要用 `localhost`，Windows 可能先解析成 `::1` 而連不到）。
 3. **登入前**，在 DevTools Console 貼上假後端（重新整理後會消失，要再貼一次）：
 
 ```js
@@ -237,6 +238,7 @@ window.fetch = async (url, opts = {}) => {
 ## 10. 目前狀態
 
 - 後端 v5.2（`doGet` 回傳 `version: 5.2` 與 `turnstile: true/false`）；修正內容見 SECURITY.md
+- 前端已更新至 PR #12：錄影頁溝通板風格（PR #2–#3）、上傳雙段並行與兩層進度條＋IndexedDB 樣本快取（PR #4）、全站用詞精簡與窄螢幕排版修正（PR #5）、管理員密碼收進進階設定＋自繪勾選框（PR #6）、開發者入口改 `?dev`（PR #7）、12 月 5 組兩字詞置頂與楷體子集補字（PR #8）、抓到臉型自動平滑放大與置中對齊（PR #12）
 - 資料 repo 已有 `data/schedule.json`（交接文件匯入的 9 項待辦）
 - 隱私權請求表單：`assets/config.js` 的 `contactFormUrl`；刻意不放信箱，避免公開 repo 被掃信箱
 - 隱私權政策版本 `2026-11-20`（加入 Cloudflare Turnstile 說明）；改內容時請同時改 `config.js` 的 `privacyVersion` 和指令碼屬性 `PRIVACY_VERSION`，所有人會被要求重新同意

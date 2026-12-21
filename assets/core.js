@@ -398,7 +398,7 @@
     if (!landmarker || !video.videoWidth) return null;
     const res = landmarker.detect(video);
     const checks = { face: false, center: null, size: null, front: null, light: null };
-    let nose = null, faceW = 0;
+    let nose = null, faceW = 0, face = null;
     // 亮度：縮小成 32×24 取平均
     lumCanvas = lumCanvas || Object.assign(document.createElement("canvas"), { width: 32, height: 24 });
     const g = lumCanvas.getContext("2d", { willReadFrequently: true });
@@ -414,6 +414,13 @@
       nose = lm[1];
       checks.center = nose.x > 0.3 && nose.x < 0.7 && nose.y > 0.28 && nose.y < 0.75 ? "ok" : "off";
       faceW = Math.abs(lm[454].x - lm[234].x);
+      const faceH = Math.abs(lm[152].y - lm[10].y);
+      face = {
+        cx: (lm[234].x + lm[454].x) / 2,
+        cy: lm[152].y - faceH * 0.62,
+        w: faceW,
+        h: faceH,
+      };
       checks.size = faceW < 0.28 ? "far" : faceW > 0.78 ? "near" : "ok";
       const W = video.videoWidth, H = video.videoHeight;
       const d = (a, b) => Math.hypot((a.x - b.x) * W, (a.y - b.y) * H);
@@ -421,7 +428,7 @@
       checks.front = ratio > 0.62 && ratio < 1.6 ? "ok" : "turned";
     }
     const ok = checks.face && checks.center === "ok" && checks.size === "ok" && checks.front === "ok" && checks.light === "ok";
-    return { ok, checks, lum, nose: nose ? { x: nose.x, y: nose.y } : null, faceW, box: checks.face ? mouthBox(res, video.videoWidth, video.videoHeight) : null, lipPts: checks.face ? lipPoints(res) : null };
+    return { ok, checks, lum, nose: nose ? { x: nose.x, y: nose.y } : null, faceW, face, box: checks.face ? mouthBox(res, video.videoWidth, video.videoHeight) : null, lipPts: checks.face ? lipPoints(res) : null };
   };
 
   // 嘴唇節點在畫面上的位置（0–1 的相對座標，未鏡像）：外圈 20 點接著內圈 20 點。給錄影頁即時畫在鏡頭上用
