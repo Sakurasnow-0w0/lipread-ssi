@@ -50,8 +50,10 @@
           <div class="rec-main">
             <div class="rec-screen">
               <div class="cam" id="gCamBox">
-                <video id="gCam" playsinline webkit-playsinline muted autoplay></video>
-                <canvas class="cam-lips" id="gLips" aria-hidden="true"></canvas>
+                <div class="cam-stage" id="gStage">
+                  <video id="gCam" playsinline webkit-playsinline muted autoplay></video>
+                  <canvas class="cam-lips" id="gLips" aria-hidden="true"></canvas>
+                </div>
                 <div class="cam-oval" id="gOval" aria-hidden="true"></div>
                 <div class="cam-cropbox"><canvas id="gCrop" width="320" height="240"></canvas><span>實際錄下的畫面</span></div>
                 <div class="cam-rec">錄影中</div>
@@ -876,7 +878,7 @@
   // 楷體子集字型收了哪些字（tools/make-kai-subset.py 產生）
   const KAI = new Set(typeof window.LR_KAI_CHARS === "string" ? [...window.LR_KAI_CHARS] : []);
   const REPEATS = [1, 3, 5, 10];
-  const G = { phrase: "", stream: null, timer: 0, recording: false, stop: false, takes: [], refPlayer: null, nextTake: 1, failed: false, repeat: 5, lipsTarget: null, lipsShown: null };
+  const G = { phrase: "", stream: null, timer: 0, recording: false, stop: false, takes: [], refPlayer: null, nextTake: 1, failed: false, repeat: 5, lipsTarget: null, lipsShown: null, zoomCur: { z: 1, tx: 0, ty: 0, ovalDy: 0 }, zoomTarget: { z: 1, tx: 0, ty: 0, ovalDy: 0 }, faceLostAt: 0 };
   const REC_MIME = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"]
     .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
   const cam = $("gCam");
@@ -1045,6 +1047,7 @@
     $("gCamOff").hidden = true;
     $("gCamBox").classList.add("on");
     G.box = null;
+    resetAutoZoom();
     G.cropStream = $("gCrop").captureStream ? $("gCrop").captureStream(30) : null;
     cropLoop();
     try { await LR.loadModel(); } catch (e) { toast("臉部模型載入失敗，無法即時檢查：" + e.message, "warn"); }
@@ -1077,7 +1080,107 @@
     if (!G.stream) return;
     if (G.mouthOnly) drawCrop();
     drawLips();
+    applyAutoZoom();
     requestAnimationFrame(cropLoop);
+  }
+
+  // 自動放大並置中：讓遠距坐姿（特別是電腦鏡頭）也能輕鬆放進橢圓框內
+  function resetAutoZoom() {
+    G.zoomCur = { z: 1, tx: 0, ty: 0, ovalDy: 0 };
+    G.zoomTarget = { z: 1, tx: 0, ty: 0, ovalDy: 0 };
+    G.faceLostAt = 0;
+    const st = $("gStage");
+    if (st) {
+      st.style.width = "";
+      st.style.height = "";
+      st.style.transform = "";
+    }
+    const oval = $("gOval");
+    if (oval) oval.style.transform = "";
+  }
+  function computeAutoZoom(r) {
+    const box = $("gCamBox"), oval = $("gOval"), st = $("gStage");
+    const cw = box.clientWidth, ch = box.clientHeight;
+    const vw = cam.videoWidth, vh = cam.videoHeight;
+    if (!cw || !ch || !vw || !vh || !r || !r.face || !r.nose) return null;
+    if (!Number.isFinite(r.face.cx) || !Number.isFinite(r.face.cy) || !Number.isFinite(r.face.w) || !Number.isFinite(r.nose.x) || !Number.isFinite(r.nose.y)) return null;
+    const s = Math.max(cw / vw, ch / vh);
+    const sw = vw * s, sh = vh * s;
+    // 把容器撐到完整 cover 尺寸，保留 16:9 鏡頭左右多出來的畫面供水平平移
+    if (st) {
+      const curW = parseFloat(st.style.width) || 0, curH = parseFloat(st.style.height) || 0;
+      if (Math.abs(curW - sw) > 0.5) st.style.width = sw.toFixed(1) + "px";
+      if (Math.abs(curH - sh) > 0.5) st.style.height = sh.toFixed(1) + "px";
+    }
+    // 影片有 scaleX(-1) 鏡像，換算成相對於 .cam-stage 中心的偏移量
+    const dxF = (0.5 - r.face.cx) * sw;
+    const dyF = (r.face.cy - 0.5) * sh;
+    const dxN = (0.5 - r.nose.x) * sw;
+    const dyN = (r.nose.y - 0.5) * sh;
+    const MAX_ZOOM = 2.5;
+    const ovalW = oval.clientWidth || (desk.matches ? cw * 0.36 : cw * 0.53);
+    const ovalH = oval.clientHeight || (ovalW * 5 / 4);
+    const baseOvalY = desk.matches ? 0.40 : 0.38;
+    const facePx = r.face.w * sw;
+    const faceHPx = (r.face.h || r.face.w * 1.25) * sh;
+    const rawZ = facePx > 1 ? Math.min((ovalW * 0.84) / facePx, (ovalH * 0.78) / faceHPx) : 1;
+    const z = Math.max(1, Math.min(MAX_ZOOM, rawZ));
+    // 對準 .cam-oval 基準中心，並用完整 sw*z / sh*z 夾限避免露出黑邊
+    const maxTx = Math.max(0, (sw * z - cw) / 2);
+    const maxTy = Math.max(0, (sh * z - ch) / 2);
+    const clamp = (v, lim) => Math.max(-lim, Math.min(lim, v));
+    const tx = clamp(-dxF * z, maxTx);
+    const tyIdeal = (baseOvalY - 0.5) * ch - dyF * z;
+    const ty = clamp(tyIdeal, maxTy);
+    // 影片貼頂／貼底無法再平移時，改讓圓圈平滑貼合臉部中心（限制在安全區內）
+    const effFaceY = ch * 0.5 + dyF * z + ty;
+    const halfOvalH = ovalH / 2;
+    const minCenterY = ch * 0.04 + halfOvalH;
+    const maxCenterY = ch * 0.84 - halfOvalH;
+    const clampedOvalY = Math.max(minCenterY, Math.min(maxCenterY, effFaceY));
+    const ovalDy = clampedOvalY - baseOvalY * ch;
+    const prev = G.zoomTarget;
+    const wasBase = prev.z === 1 && prev.tx === 0 && prev.ty === 0 && prev.ovalDy === 0;
+    const drifted = Math.abs(z - prev.z) >= 0.04 || Math.abs(tx - prev.tx) >= 5 || Math.abs(ty - prev.ty) >= 5 || Math.abs(ovalDy - prev.ovalDy) >= 5;
+    if (wasBase || drifted) G.zoomTarget = { z, tx, ty, ovalDy };
+    const { z: tz, tx: ttx, ty: tty, ovalDy: tOvalDy } = G.zoomTarget;
+    // 依放大與平移後的實際視覺位置與大小判斷指標
+    const effNoseX = (cw * 0.5 + dxN * tz + ttx) / cw;
+    const effNoseY = (ch * 0.5 + dyN * tz + tty) / ch;
+    const ovalCenterNorm = (baseOvalY * ch + tOvalDy) / ch;
+    const centerOk = effNoseX > 0.35 && effNoseX < 0.65 && Math.abs(effNoseY - (ovalCenterNorm + 0.05)) < 0.18;
+    const ovalRatio = (facePx * tz) / ovalW;
+    const faceRawPx = r.face.w * vw;
+    const sizeState = (ovalRatio < 0.56 || faceRawPx < 110) ? "far" : (r.face.w > 0.78 || (tz <= 1.05 && ovalRatio > 1.35)) ? "near" : "ok";
+    return { centerOk, sizeState };
+  }
+  function applyAutoZoom() {
+    if (!G.recording && G.faceLostAt && performance.now() - G.faceLostAt > 1500) {
+      G.zoomTarget = { z: 1, tx: 0, ty: 0, ovalDy: 0 };
+    }
+    const k = LR.reducedMotion() ? 1 : 0.12;
+    G.zoomCur.z += (G.zoomTarget.z - G.zoomCur.z) * k;
+    G.zoomCur.tx += (G.zoomTarget.tx - G.zoomCur.tx) * k;
+    G.zoomCur.ty += (G.zoomTarget.ty - G.zoomCur.ty) * k;
+    G.zoomCur.ovalDy += (G.zoomTarget.ovalDy - G.zoomCur.ovalDy) * k;
+    const st = $("gStage"), oval = $("gOval");
+    const isBase = G.zoomTarget.z === 1 && G.zoomTarget.tx === 0 && G.zoomTarget.ty === 0 && G.zoomTarget.ovalDy === 0;
+    if (st) {
+      if (isBase && Math.abs(G.zoomCur.z - 1) < 0.003 && Math.abs(G.zoomCur.tx) < 0.5 && Math.abs(G.zoomCur.ty) < 0.5) {
+        G.zoomCur.z = 1; G.zoomCur.tx = 0; G.zoomCur.ty = 0;
+        st.style.transform = "";
+      } else {
+        st.style.transform = `translate(-50%, -50%) translate(${G.zoomCur.tx.toFixed(1)}px, ${G.zoomCur.ty.toFixed(1)}px) scale(${G.zoomCur.z.toFixed(4)})`;
+      }
+    }
+    if (oval) {
+      if (isBase && Math.abs(G.zoomCur.ovalDy) < 0.5) {
+        G.zoomCur.ovalDy = 0;
+        oval.style.transform = "";
+      } else {
+        oval.style.transform = Math.abs(G.zoomCur.ovalDy) < 0.5 ? "" : `translateY(${G.zoomCur.ovalDy.toFixed(1)}px)`;
+      }
+    }
   }
 
   // 即時嘴唇節點：外圈、內圈各 20 點連成線。偵測次數比畫面更新少，所以每一格往最新結果靠近一半，看起來是連續的
@@ -1121,6 +1224,7 @@
     G.stream = null;
     cam.srcObject = null;
     G.lipsTarget = null; G.lipsShown = null;
+    resetAutoZoom();
     const lc = $("gLips"); lc.getContext("2d").clearRect(0, 0, lc.width, lc.height);
     $("gCamOff").hidden = false;
     $("gCamBox").classList.remove("on", "ready");
@@ -1159,12 +1263,21 @@
     G.lipsTarget = r.lipPts || null;
     updateBox(r.box);
     const c = r.checks;
-    setCheck("face", c.face ? (c.center === "ok" ? "ok" : "off") : "bad");
-    setCheck("size", c.face ? c.size : null);
+    let centerOk = c.center === "ok", sizeState = c.size;
+    if (c.face && r.face) {
+      G.faceLostAt = 0;
+      const az = computeAutoZoom(r);
+      if (az) { centerOk = az.centerOk; sizeState = az.sizeState; }
+    } else if (!c.face && !G.faceLostAt) {
+      G.faceLostAt = performance.now();
+    }
+    setCheck("face", c.face ? (centerOk ? "ok" : "off") : "bad");
+    setCheck("size", c.face ? sizeState : null);
     setCheck("front", c.face ? c.front : null);
     setCheck("light", c.light);
-    $("gCamBox").classList.toggle("ready", r.ok);
-    G.ready = !!r.ok;
+    const ready = !!(c.face && centerOk && sizeState === "ok" && c.front === "ok" && c.light === "ok");
+    $("gCamBox").classList.toggle("ready", ready);
+    G.ready = ready;
     G.issues = [...$("gChecks").querySelectorAll("li.bad .ct")].map((n) => n.textContent);
     updateCoach();
   }
