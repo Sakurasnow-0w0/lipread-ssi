@@ -1,4 +1,4 @@
-// 8:2 切分與評估（assets/core.js 的 LR.splitSamples / LR.evaluate "split"）自動測試。
+// 8:2 切分與評估（assets/core.js 的 LR.splitSamples / LR.evaluate "split8020"）自動測試。
 // 執行：node tests/split.test.js
 // 只載入 core.js 的純計算部分：用最小的假 window / document 讓檔案能執行，不碰鏡頭、網路或後端。
 const fs = require("fs");
@@ -59,7 +59,7 @@ check("2 段 → 1 訓練 1 評估", ss.slice(1, 3).filter((v) => v === "test").
 check("7 段 → 1 評估", ss.slice(3).filter((v) => v === "test").length === 1);
 check("空陣列", LR.splitSamples([], {}).length === 0);
 
-// evaluate "split"：只評估 test、範本只用 train
+// evaluate "split8020"：只評估 test、範本只用 train
 // 距離：同詞 1、不同詞 5；但把每個 test 與其他 test 的距離設成 0，確認不會拿 test 當範本
 const n = samples.length;
 const D = new Float32Array(n * n);
@@ -67,14 +67,15 @@ for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
   if (i === j) continue;
   D[i * n + j] = sp[i] === "test" && sp[j] === "test" && samples[i].label !== samples[j].label ? 0 : samples[i].label === samples[j].label ? 1 : 5;
 }
-const res = LR.evaluate(samples, D, "split", sp);
+const res = LR.evaluate(samples, D, "split8020", { split: sp });
 check("只評估 60 段 test", res.length === 60 && res.every((r) => sp[samples.indexOf(r.sample)] === "test"));
 check("最近鄰都來自 train", res.every((r) => sp[samples.indexOf(r.nearest)] === "train"));
 check("全部答對", res.every((r) => r.correct));
 check("summarize 100%", LR.summarize(res, WORDS).acc === 1);
 let threw = false;
-try { LR.evaluate(samples, D, "split"); } catch { threw = true; }
-check("沒給切分會丟錯", threw);
+try { LR.evaluate(samples, D, "split8020", { split: sp.slice(1) }); } catch { threw = true; }
+check("切分長度不符會丟錯", threw);
+check("沒給切分時用 seed 1", LR.evaluate(samples, D, "split8020").length === 60);
 // 舊模式不受影響
 check("留一法仍評估全部", LR.evaluate(samples, D, "loo").length === n);
 

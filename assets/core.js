@@ -591,21 +591,27 @@
     return D;
   };
 
+  // 固定雜湊（FNV-1a 32-bit）：讓 8:2 切分每次重整結果都一致可重現，且不受錄影時間排序影響
+  function hashId(str) {
+    let h = 2166136261;
+    const s = String(str || "");
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
   /**
-   * 8:2 切分：每個「內容 × 錄製者」各自打散，取 20% 當評估、其餘當訓練（範本）。
-   * 例：每人每詞 30 段 → 24 段訓練、6 段評估。只有 1 段的組合全部放訓練。
-   * 用樣本 id ＋ seed 的雜湊決定順序，所以同一個 seed 每次重新載入、新增別的樣本，原本的分組都不會變。
+   * 8:2 切分：依「內容 × 錄製者」分層，每組取 20% 當評估、其餘當訓練（範本）。
+   * 每人每詞 30 段 → 24 訓練＋6 評估；同一人的錄影不會全落在同一邊。只有 1 段的組合全部放訓練。
+   * 順序由「seed:樣本 id」的雜湊決定：同一個 seed 每次重新載入、新增別的樣本，原本的分組都不變。
    * 回傳和 samples 同長度的陣列，值為 "train" 或 "test"。
    */
   LR.splitSamples = function (samples, opts) {
     const o = opts || {};
     const testRatio = o.testRatio == null ? 0.2 : o.testRatio;
     const seed = String(o.seed == null ? 1 : o.seed);
-    const hash = (str) => {           // FNV-1a 32-bit
-      let h = 0x811c9dc5;
-      for (let k = 0; k < str.length; k++) { h ^= str.charCodeAt(k); h = Math.imul(h, 0x01000193) >>> 0; }
-      return h;
-    };
     const groups = new Map();
     samples.forEach((s, i) => {
       const key = s.label + "\u0000" + (s.speaker || "");
@@ -616,30 +622,46 @@
     for (const idx of groups.values()) {
       if (idx.length < 2) continue;
       const nTest = Math.min(idx.length - 1, Math.max(1, Math.round(idx.length * testRatio)));
-      idx.map((i) => ({ i, h: hash(seed + ":" + samples[i].id) }))
-        .sort((a, b) => a.h - b.h || (samples[a.i].id < samples[b.i].id ? -1 : 1))
+      idx.map((i) => ({ i, h: hashId(seed + ":" + samples[i].id) }))
+        .sort((a, b) => a.h - b.h || a.i - b.i)
         .slice(0, nTest).forEach((x) => { out[x.i] = "test"; });
     }
     return out;
   };
 
   /**
-   * mode = "loo"（留一法）、"cross"（跨錄製者：只用其他人的範本）
-   * 或 "split"（8:2：只評估 split[i] === "test" 的樣本，範本只用 "train" 的樣本）。
+   * mode = "loo"（留一法）、"cross"（跨錄製者：只用其他人的範本）或 "split8020"（8:2 切分）。
+   * split8020 時 opts 可給 { split }（LR.splitSamples 的結果）或 { seed }，都沒給就用 seed 1。
    */
-  LR.evaluate = function (samples, D, mode, split) {
+  LR.evaluate = function (samples, D, mode, opts) {
     const n = samples.length, out = [];
-    if (mode === "split" && (!split || split.length !== n)) throw new Error("8:2 評估需要先切分樣本");
+    if (mode === "split8020") {
+      const o = opts || {};
+      const split = o.split || LR.splitSamples(samples, { seed: o.seed });
+      if (split.length !== n) throw new Error("8:2 切分和樣本數量不一致");
+      const trainIdx = [], testIdx = [];
+      split.forEach((v, i) => (v === "test" ? testIdx : trainIdx).push(i));
+      for (const i of testIdx) {
+        const s = samples[i];
+        let best = -1, bd = Infinity, hasTruth = false;
+        for (const j of trainIdx) {
+          if (samples[j].label === s.label) hasTruth = true;
+          const d = D[i * n + j];
+          if (d < bd) { bd = d; best = j; }
+        }
+        if (best < 0 || !hasTruth) continue;
+        out.push({ sample: s, truth: s.label, pred: samples[best].label, nearest: samples[best], correct: samples[best].label === s.label });
+      }
+      return out;
+    }
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       if (mode === "cross" && !s.speaker) continue;
-      if (mode === "split" && split[i] !== "test") continue;
       let best = -1, bd = Infinity, hasTruth = false;
       for (let j = 0; j < n; j++) {
         if (j === i) continue;
         const o = samples[j];
         if (mode === "cross" && (!o.speaker || o.speaker === s.speaker)) continue;
-        if (mode === "split" && split[j] !== "train") continue;
         if (o.label === s.label) hasTruth = true;
         const d = D[i * n + j];
         if (d < bd) { bd = d; best = j; }
@@ -664,9 +686,22 @@
       perSpeaker.set(sp, p);
     }
     const perLabel = labels.map((l, i) => {
-      const n = M[i].reduce((a, b) => a + b, 0);
-      return { key: l, n, hit: M[i][i] };
+      const rowN = M[i].reduce((a, b) => a + b, 0);
+      let colN = 0;
+      for (let r = 0; r < labels.length; r++) colN += M[r][i];
+      const tp = M[i][i];
+      const precision = colN ? tp / colN : NaN;
+      const recall = rowN ? tp / rowN : NaN;
+      const f1 = (precision > 0 && recall > 0) ? (2 * precision * recall) / (precision + recall) : (rowN ? 0 : NaN);
+      return { key: l, n: rowN, hit: tp, predN: colN, precision, recall, f1 };
     }).filter((x) => x.n > 0);
+    const meanFinite = (arr) => {
+      const vals = arr.filter(Number.isFinite);
+      return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
+    };
+    const macroPrecision = meanFinite(perLabel.map((p) => p.precision));
+    const macroRecall = meanFinite(perLabel.map((p) => p.recall));
+    const macroF1 = meanFinite(perLabel.map((p) => p.f1));
     const confusions = [];
     labels.forEach((a, i) => labels.forEach((b, j) => {
       if (i !== j && M[i][j] > 0) {
@@ -675,7 +710,7 @@
       }
     }));
     confusions.sort((x, y) => y.count - x.count || y.share - x.share);
-    return { n: results.length, hit, acc: results.length ? hit / results.length : NaN, matrix: M, perLabel, perSpeaker: [...perSpeaker.values()], confusions };
+    return { n: results.length, hit, acc: results.length ? hit / results.length : NaN, macroPrecision, macroRecall, macroF1, matrix: M, perLabel, perSpeaker: [...perSpeaker.values()], confusions };
   };
 
   // ───────────────────────── 樣本格式 ─────────────────────────
