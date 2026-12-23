@@ -35,8 +35,10 @@
         <div class="menu-list" role="menu">
           <button type="button" role="menuitem" data-export="samples">樣本清單（CSV）<small>每段的內容、錄製者、結果，Excel 可開</small></button>
           <button type="button" role="menuitem" data-export="matrix">混淆矩陣（CSV）<small>目前選的評估方式</small></button>
-          <button type="button" role="menuitem" data-export="accuracy">各內容／錄製者準確率（CSV）</button>
+          <button type="button" role="menuitem" data-export="matrixPng">混淆矩陣（PNG 圖檔）<small>白底高解析度，可直接貼簡報或報告</small></button>
+          <button type="button" role="menuitem" data-export="accuracy">各內容／錄製者準確率（CSV）<small>含精確率、召回率與 F1</small></button>
           <hr>
+          <button type="button" role="menuitem" data-export="html">完整報告頁面（HTML 檔）<small>單一離線網頁，含混淆矩陣與 F1，可直接分享或列印</small></button>
           <button type="button" role="menuitem" data-export="md">報告（Markdown 檔）<small>可貼進 Word、Notion、HackMD</small></button>
           <button type="button" role="menuitem" data-export="copy">複製報告到剪貼簿</button>
           <button type="button" role="menuitem" data-export="print">列印／存成 PDF</button>
@@ -85,16 +87,28 @@
         </div>
         <div class="seg" role="tablist" aria-label="評估方式" id="modeSeg">
           <button role="tab" data-mode="loo" aria-selected="true">留一法</button>
+          <button role="tab" data-mode="split8020" aria-selected="false">8:2 切分</button>
           <button role="tab" data-mode="cross" aria-selected="false">跨錄製者</button>
         </div>
       </div>
       <div id="evalEmpty" class="empty-line" hidden></div>
       <div class="eval-grid" id="evalBody">
         <div>
-          <h3 class="subh">混淆矩陣</h3>
-          <p class="help">列是實際念的、欄是系統判斷的。格子顏色是該列的占比，粗框是答對的格子。</p>
+          <div class="heat-bar">
+            <h3 class="subh" style="margin:0">混淆矩陣</h3>
+            <div class="heat-tools">
+              <div class="seg" role="group" aria-label="矩陣顯示方式" id="heatUnitSeg">
+                <button type="button" data-unit="count" aria-selected="true">次數</button>
+                <button type="button" data-unit="pct" aria-selected="false">百分比</button>
+              </div>
+              <button type="button" class="btn ghost sm" id="heatPngBtn">下載 PNG</button>
+            </div>
+          </div>
+          <p class="help">列是實際念的、欄是系統判斷的。格子顏色是該列的占比，粗框是答對的格子。點數字格可篩選樣本，點判錯格會同時載入嘴型重播。</p>
           <div class="table-wrap"><table class="heat" id="heat"></table></div>
           <div class="legend" id="heatLegend"></div>
+          <p class="prf-summary" id="prfSummary"></p>
+          <div class="table-wrap"><table class="table prf-table" id="prfTable"></table></div>
         </div>
         <div class="stack">
           <h3 class="subh">各內容準確率（由低到高）</h3>
@@ -226,17 +240,19 @@
   LR.initTooltip();
 
   const S = {
-    samples: [], source: "", fromGitHub: false, D: null, results: { loo: [], cross: [] }, mode: "loo",
+    samples: [], source: "", fromGitHub: false, D: null, results: { loo: [], split8020: [], cross: [] }, mode: "loo", heatUnit: "count",
     videos: new Map(), labels: [], speakers: [], busy: false, speed: 0.5,
   };
   const m0 = LR.store.get("sessionStorage", "lr-mode");
-  if (m0 === "cross" || m0 === "loo") S.mode = m0;
+  if (m0 === "cross" || m0 === "loo" || m0 === "split8020") S.mode = m0;
 
+  const MODES = ["loo", "split8020", "cross"];
   const DESC = {
     loo: "每次拿出一段當測試，其他全部當範本（包含同一位錄製者的其他錄影）。對應「使用者先錄好自己的範本」的情境。",
+    split8020: "每個詞固定取 80% 當範本、20% 當測試（以樣本編號雜湊分層切分，結果可重現）。對應 12 月實驗 8:2 訓練／驗證規格。",
     cross: "測試某位錄製者時，只用其他錄製者的範本。對應「新使用者沒錄範本就直接用」的情境，通常會明顯比較低。",
   };
-  const NAME = { loo: "留一法", cross: "跨錄製者" };
+  const NAME = { loo: "留一法", split8020: "8:2 切分", cross: "跨錄製者" };
   const animate = () => !LR.reducedMotion();
 
   // ───────── 狀態切換 ─────────
@@ -304,6 +320,7 @@
     const w = LR.weights(S.samples);
     S.D = await LR.distanceMatrix(S.samples, w, (f) => progress(start + (1 - start) * f, `計算口型相似度 ${Math.round(f * 100)}%`));
     S.results.loo = LR.evaluate(S.samples, S.D, "loo");
+    S.results.split8020 = LR.evaluate(S.samples, S.D, "split8020");
     S.results.cross = LR.evaluate(S.samples, S.D, "cross");
     show("report");
     renderAll();
@@ -442,6 +459,7 @@
 
   function renderEval() {
     for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.mode === S.mode));
+    for (const b of $("heatUnitSeg").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.unit === S.heatUnit));
     $("evalDesc").textContent = DESC[S.mode];
     const results = S.results[S.mode];
     const sum = LR.summarize(results, S.labels);
@@ -450,7 +468,9 @@
       $("evalEmpty").hidden = false;
       $("evalEmpty").textContent = S.mode === "loo"
         ? "還不能評估：每種內容至少要有 2 段樣本。"
-        : "還不能評估：需要至少 2 位錄製者念過相同的內容（記得在前台填錄製者代號）。";
+        : S.mode === "split8020"
+        ? "還不能評估：每種內容至少要有 2 段樣本才能做 8:2 切分。"
+        : "還不能評估：需要至少 2 位錄製者念過相同的內容（記得在錄影頁填錄製者代號）。";
       return;
     }
     $("evalBody").hidden = false;
@@ -459,18 +479,43 @@
     const labels = evalLabels(sum);
     const idx = labels.map((l) => S.labels.indexOf(l));
     const M = sum.matrix;
+    const pickCell = (ri, cj, isDiag) => {
+      $("fLabel").value = labels[ri];
+      $("fSpeaker").value = "";
+      $("fResult").value = isDiag ? "ok" : "bad";
+      renderSamples();
+      if (!isDiag && players.A && players.B && S.labels.includes(labels[ri]) && S.labels.includes(labels[cj])) {
+        players.A.setLabel(labels[ri]);
+        players.B.setLabel(labels[cj]);
+        toast(`已篩出「${labels[ri]}」判錯樣本（嘴型重播已同步載入「${labels[ri]}」與「${labels[cj]}」）`, "info");
+      } else {
+        toast(`已篩出「${labels[ri]}」${isDiag ? "答對" : "判錯"}樣本`, "info");
+      }
+      $("secList").scrollIntoView({ behavior: animate() ? "smooth" : "auto", block: "start" });
+    };
     const head = el("tr", null, el("th", { class: "corner", text: "實際 ＼ 判斷" }),
-      ...labels.map((l) => el("th", { scope: "col", title: l, text: l })), el("th", { scope: "col", text: "準確率" }));
+      ...labels.map((l) => el("th", { scope: "col", title: l, text: l })), el("th", { scope: "col", text: "召回率" }));
     const rows = idx.map((i, ri) => {
       const rowN = M[i].reduce((a, b) => a + b, 0);
       const cells = idx.map((j, cj) => {
         const v = M[i][j];
         const share = rowN ? v / rowN : 0;
         const step = v ? Math.max(1, Math.ceil(share * 6)) : 0;
+        const cellText = !v ? "·" : S.heatUnit === "pct" ? Math.round(share * 100) + "%" : String(v);
+        const isDiag = i === j;
         const td = el("td", {
-          class: [step ? "s" + step : "", i === j ? "diag" : "", animate() ? "pop" : ""].filter(Boolean).join(" "),
-          tabindex: "0", "data-tip": `實際「${labels[ri]}」→ 判成「${labels[cj]}」\n${v} 次（占該列 ${pct(share)}）`, text: v ? String(v) : "·",
+          class: [step ? "s" + step : "", isDiag ? "diag" : "", v ? "clickable" : "", animate() ? "pop" : ""].filter(Boolean).join(" "),
+          tabindex: "0",
+          role: v ? "button" : null,
+          "data-tip": `實際「${labels[ri]}」→ 判成「${labels[cj]}」\n${v} 次（占該列 ${pct(share)}）${v ? "\n點一下篩選樣本" : ""}`,
+          text: cellText,
         });
+        if (v) {
+          td.addEventListener("click", () => pickCell(ri, cj, isDiag));
+          td.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickCell(ri, cj, isDiag); }
+          });
+        }
         if (animate()) td.style.animationDelay = `${(ri + cj) * 35}ms`;
         return td;
       });
@@ -484,6 +529,19 @@
       el("span", { text: "高" }),
       el("span", { style: "margin-left:12px", class: "diag-key" }),
       el("span", { text: "答對的格子" }));
+
+    $("prfSummary").textContent =
+      `整體準確率 ${pct(sum.acc, 1)}（${sum.hit}/${sum.n}）｜ Macro 精確率 ${pct(sum.macroPrecision, 1)} ｜ Macro 召回率 ${pct(sum.macroRecall, 1)} ｜ Macro F1 ${pct(sum.macroF1, 1)}`;
+    const prfHead = el("tr", null,
+      el("th", { text: "內容" }), el("th", { class: "num", text: "樣本" }),
+      el("th", { class: "num", text: "精確率" }), el("th", { class: "num", text: "召回率" }), el("th", { class: "num", text: "F1" }));
+    const prfRows = sum.perLabel.map((p) => el("tr", null,
+      el("td", { text: p.key }),
+      el("td", { class: "num", text: String(p.n) }),
+      el("td", { class: "num", text: pct(p.precision, 1) }),
+      el("td", { class: "num", text: pct(p.recall, 1) }),
+      el("td", { class: "num", text: pct(p.f1, 1) })));
+    $("prfTable").replaceChildren(el("thead", null, prfHead), el("tbody", null, prfRows));
 
     const perLabel = sum.perLabel.slice().sort((a, b) => a.hit / a.n - b.hit / b.n || b.n - a.n);
     $("labelAcc").replaceChildren(...perLabel.map((p) =>
@@ -745,6 +803,117 @@
 
   // ───────── 匯出 ─────────
   const stamp = () => new Date().toISOString().slice(0, 10);
+  const escHtml = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const PNG_SEQ = ["#ffffff", "#f6ece0", "#ecd2b8", "#e1b189", "#d48b5c", "#bc5d32", "#9e3418"];
+  const PNG_INK = ["#a39a8e", "#2b241d", "#2b241d", "#2b241d", "#ffffff", "#ffffff", "#ffffff"];
+
+  function exportMatrixPng() {
+    const sum = LR.summarize(S.results[S.mode], S.labels);
+    if (!sum.n) { toast("目前的評估方式沒有結果可以匯出", "warn"); return; }
+    const labels = evalLabels(sum);
+    const idx = labels.map((l) => S.labels.indexOf(l));
+    const M = sum.matrix;
+    const dpr = 2;
+    const labelW = Math.max(96, Math.min(180, Math.max(...labels.map((l) => l.length)) * 18 + 28));
+    const cellW = 76, cellH = 54, accW = 82;
+    const padX = 36, headerH = 92, colHeadH = 48, footerH = 62;
+    const tableW = labelW + labels.length * cellW + accW;
+    const W = Math.max(520, tableW + padX * 2);
+    const H = headerH + colHeadH + labels.length * cellH + footerH;
+    const cv = document.createElement("canvas");
+    cv.width = W * dpr;
+    cv.height = H * dpr;
+    const g = cv.getContext("2d");
+    g.scale(dpr, dpr);
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, W, H);
+    const font = '"Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif';
+    g.fillStyle = "#221e1a";
+    g.font = `700 20px ${font}`;
+    g.fillText(`混淆矩陣（${NAME[S.mode]}・${S.heatUnit === "pct" ? "列百分比" : "次數"}）`, padX, 40);
+    g.fillStyle = "#5c544b";
+    g.font = `400 13px ${font}`;
+    g.fillText(`準確率 ${pct(sum.acc, 1)}（${sum.hit}/${sum.n}） ｜ Macro F1 ${pct(sum.macroF1, 1)} ｜ ${stamp()}`, padX, 66);
+
+    const startX = (W - tableW) / 2;
+    const startY = headerH;
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = "#5c544b";
+    g.font = `600 12px ${font}`;
+    g.fillText("實際 ＼ 判斷", startX + labelW / 2, startY + colHeadH / 2);
+    labels.forEach((l, c) => {
+      g.fillText(l.length > 6 ? l.slice(0, 6) + "…" : l, startX + labelW + c * cellW + cellW / 2, startY + colHeadH / 2);
+    });
+    g.fillText("召回率", startX + labelW + labels.length * cellW + accW / 2, startY + colHeadH / 2);
+
+    idx.forEach((i, ri) => {
+      const y = startY + colHeadH + ri * cellH;
+      const rowN = M[i].reduce((a, b) => a + b, 0);
+      g.fillStyle = "#221e1a";
+      g.font = `600 13px ${font}`;
+      g.textAlign = "right";
+      g.fillText(labels[ri].length > 8 ? labels[ri].slice(0, 8) + "…" : labels[ri], startX + labelW - 12, y + cellH / 2);
+      g.textAlign = "center";
+      idx.forEach((j, cj) => {
+        const x = startX + labelW + cj * cellW;
+        const v = M[i][j];
+        const share = rowN ? v / rowN : 0;
+        const step = v ? Math.max(1, Math.ceil(share * 6)) : 0;
+        g.fillStyle = PNG_SEQ[step];
+        g.fillRect(x + 2, y + 2, cellW - 4, cellH - 4);
+        if (i === j) {
+          g.strokeStyle = "#221e1a";
+          g.lineWidth = 2.4;
+          g.strokeRect(x + 3.2, y + 3.2, cellW - 6.4, cellH - 6.4);
+        } else {
+          g.strokeStyle = "#e6dfd4";
+          g.lineWidth = 1;
+          g.strokeRect(x + 2, y + 2, cellW - 4, cellH - 4);
+        }
+        g.fillStyle = PNG_INK[step];
+        g.font = `${i === j ? 700 : 500} 15px ${font}`;
+        const txt = !v ? "·" : S.heatUnit === "pct" ? Math.round(share * 100) + "%" : String(v);
+        g.fillText(txt, x + cellW / 2, y + cellH / 2);
+      });
+      g.fillStyle = "#221e1a";
+      g.font = `600 13px ${font}`;
+      g.fillText(rowN ? pct(M[i][i] / rowN) : "—", startX + labelW + labels.length * cellW + accW / 2, y + cellH / 2);
+    });
+
+    const ly = H - 30;
+    let lx = startX;
+    g.textAlign = "left";
+    g.fillStyle = "#5c544b";
+    g.font = `400 12px ${font}`;
+    g.fillText("占比低", lx, ly);
+    lx += 44;
+    for (let k = 1; k <= 6; k++) {
+      g.fillStyle = PNG_SEQ[k];
+      g.fillRect(lx, ly - 6, 20, 12);
+      lx += 23;
+    }
+    g.fillStyle = "#5c544b";
+    g.fillText("高", lx + 3, ly);
+    lx += 34;
+    g.strokeStyle = "#221e1a";
+    g.lineWidth = 2;
+    g.strokeRect(lx, ly - 6, 12, 12);
+    g.fillText("答對（對角線）", lx + 18, ly);
+
+    cv.toBlob((blob) => {
+      if (!blob) { toast("產生圖片失敗", "bad"); return; }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `混淆矩陣-${NAME[S.mode]}-${stamp()}.png`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+      toast(`已下載「混淆矩陣-${NAME[S.mode]}-${stamp()}.png」`, "good");
+    }, "image/png");
+  }
+
   function mdTable(head, rows) {
     const esc = (v) => String(v).replace(/\|/g, "\\|");
     return [`| ${head.map(esc).join(" | ")} |`, `| ${head.map(() => "---").join(" | ")} |`, ...rows.map((r) => `| ${r.map(esc).join(" | ")} |`)].join("\n");
@@ -752,59 +921,157 @@
   function buildReport() {
     const out = [`# 口型辨識分析報告（${new Date().toLocaleDateString("zh-TW")}）`, "", `資料來源：${S.source}`, "",
       `- 樣本：${S.samples.length} 段、${S.labels.length} 種內容、${S.speakers.length} 位錄製者`];
-    for (const mode of ["loo", "cross"]) {
+    for (const mode of MODES) {
       const sum = LR.summarize(S.results[mode], S.labels);
-      out.push(`- ${NAME[mode]}準確率：${sum.n ? `${pct(sum.acc, 1)}（${sum.hit}/${sum.n}）` : "無法評估"}`);
+      out.push(`- ${NAME[mode]}準確率：${sum.n ? `${pct(sum.acc, 1)}（${sum.hit}/${sum.n}），Macro F1 ${pct(sum.macroF1, 1)}` : "無法評估"}`);
     }
     out.push(`- 隨機猜的準確率：約 ${pct(1 / S.labels.length, 1)}`);
-    for (const mode of ["loo", "cross"]) {
+    for (const mode of MODES) {
       const sum = LR.summarize(S.results[mode], S.labels);
       if (!sum.n) continue;
       const used = S.labels.filter((l, i) => sum.matrix[i].some((v) => v) || sum.matrix.some((row) => row[i]));
       const ix = used.map((l) => S.labels.indexOf(l));
       out.push("", `## ${NAME[mode]}`, "", DESC[mode], "", "### 混淆矩陣（列＝實際、欄＝判斷）", "",
         mdTable(["實際＼判斷", ...used], ix.map((i, r) => [used[r], ...ix.map((j) => sum.matrix[i][j])])),
-        "", "### 各內容準確率", "",
-        mdTable(["內容", "答對", "樣本", "準確率"], sum.perLabel.map((p) => [p.key, p.hit, p.n, pct(p.hit / p.n, 1)])));
+        "", "### 各內容指標（Precision / Recall / F1）", "",
+        mdTable(["內容", "答對", "樣本", "精確率", "召回率", "F1"], sum.perLabel.map((p) => [p.key, p.hit, p.n, pct(p.precision, 1), pct(p.recall, 1), pct(p.f1, 1)])));
       if (sum.confusions.length) out.push("", "### 最常搞混", "", ...sum.confusions.slice(0, 5).map((c) => `- 「${c.truth}」被判成「${c.pred}」：${c.count} 次（${pct(c.share)}）`));
     }
     out.push("", "> 方法：MediaPipe Face Landmarker 取每格 20 維嘴部特徵，扣除開頭靜止嘴型後以 DTW 最近鄰比對。");
     return out.join("\n");
   }
 
+  function buildReportHtml() {
+    const sections = MODES.map((mode) => {
+      const sum = LR.summarize(S.results[mode], S.labels);
+      if (!sum.n) return "";
+      const used = S.labels.filter((l, i) => sum.matrix[i].some((v) => v) || sum.matrix.some((row) => row[i]));
+      const ix = used.map((l) => S.labels.indexOf(l));
+      const M = sum.matrix;
+      const head = `<tr><th>實際＼判斷</th>${used.map((l) => `<th>${escHtml(l)}</th>`).join("")}<th>召回率</th></tr>`;
+      const body = ix.map((i, ri) => {
+        const rowN = M[i].reduce((a, b) => a + b, 0);
+        const cells = ix.map((j) => {
+          const v = M[i][j];
+          const share = rowN ? v / rowN : 0;
+          const step = v ? Math.max(1, Math.ceil(share * 6)) : 0;
+          const txt = !v ? "·" : S.heatUnit === "pct" ? `${Math.round(share * 100)}%` : String(v);
+          return `<td class="${i === j ? "diag" : ""}" style="background:${PNG_SEQ[step]};color:${PNG_INK[step]}">${escHtml(txt)}</td>`;
+        }).join("");
+        return `<tr><th>${escHtml(used[ri])}</th>${cells}<td class="num">${rowN ? escHtml(pct(M[i][i] / rowN)) : "—"}</td></tr>`;
+      }).join("");
+      const prfRows = sum.perLabel.map((p) =>
+        `<tr><td>${escHtml(p.key)}</td><td class="num">${p.hit}</td><td class="num">${p.n}</td><td class="num">${escHtml(pct(p.precision, 1))}</td><td class="num">${escHtml(pct(p.recall, 1))}</td><td class="num">${escHtml(pct(p.f1, 1))}</td></tr>`
+      ).join("");
+      const confHtml = sum.confusions.length
+        ? `<h3>最常搞混</h3><ul>${sum.confusions.slice(0, 6).map((c) => `<li>「<strong>${escHtml(c.truth)}</strong>」被判成「<strong>${escHtml(c.pred)}</strong>」：${c.count} 次（${escHtml(pct(c.share))}）</li>`).join("")}</ul>`
+        : `<p class="muted">目前沒有判錯的樣本。</p>`;
+      return `<section class="card">
+        <h2>${escHtml(NAME[mode])}</h2>
+        <p class="desc">${escHtml(DESC[mode])}</p>
+        <p class="summary">準確率 <strong>${escHtml(pct(sum.acc, 1))}</strong>（${sum.hit}/${sum.n}） ｜ Macro 精確率 ${escHtml(pct(sum.macroPrecision, 1))} ｜ Macro 召回率 ${escHtml(pct(sum.macroRecall, 1))} ｜ Macro F1 <strong>${escHtml(pct(sum.macroF1, 1))}</strong></p>
+        <h3>混淆矩陣（${S.heatUnit === "pct" ? "列百分比" : "次數"}）</h3>
+        <div class="tw"><table class="heat"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+        <h3>各內容精確率／召回率／F1</h3>
+        <div class="tw"><table class="tbl"><thead><tr><th>內容</th><th class="num">答對</th><th class="num">樣本</th><th class="num">精確率</th><th class="num">召回率</th><th class="num">F1</th></tr></thead><tbody>${prfRows}</tbody></table></div>
+        ${confHtml}
+      </section>`;
+    }).filter(Boolean).join("\n");
+
+    const kpiHtml = MODES.map((m) => {
+      const s = LR.summarize(S.results[m], S.labels);
+      return `<div class="kpi"><small>${escHtml(NAME[m])}</small><strong>${s.n ? escHtml(pct(s.acc, 1)) : "—"}</strong><span>${s.n ? `${s.hit}/${s.n}・F1 ${escHtml(pct(s.macroF1, 1))}` : "樣本不足"}</span></div>`;
+    }).join("");
+
+    return `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>口型辨識分析報告（${escHtml(stamp())}）</title>
+<style>
+body{margin:0;padding:28px 20px 56px;background:#f7f4ee;color:#221e1a;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.6}
+main{max-width:960px;margin:0 auto}
+header{border-bottom:2px solid #221e1a;padding-bottom:14px;margin-bottom:20px}
+h1{margin:0;font-size:26px}
+.meta{margin:6px 0 0;color:#5c544b;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:20px}
+.kpi{background:#fff;border:1px solid #dfd7c8;border-radius:10px;padding:12px 14px}
+.kpi small{display:block;font-size:12px;color:#5c544b}
+.kpi strong{display:block;font-size:24px;font-variant-numeric:tabular-nums;margin:2px 0}
+.kpi span{font-size:12px;color:#5c544b}
+.card{background:#fff;border:1px solid #dfd7c8;border-radius:12px;padding:20px;margin-bottom:18px;break-inside:avoid}
+h2{margin:0 0 6px;font-size:20px}
+h3{margin:16px 0 8px;font-size:15px}
+.desc,.muted{color:#5c544b;font-size:14px;margin:0 0 8px}
+.summary{background:#f7f4ee;padding:8px 12px;border-radius:8px;font-size:14px;font-variant-numeric:tabular-nums}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+.heat{border-collapse:separate;border-spacing:3px;width:auto}
+.heat th,.heat td{padding:8px 10px;text-align:center;min-width:52px;border-radius:4px}
+.heat th{color:#5c544b;font-weight:600;background:#f7f4ee}
+.heat td.diag{outline:2px solid #221e1a;outline-offset:-2px;font-weight:700}
+.tbl th,.tbl td{border-bottom:1px solid #e6dfd4;padding:8px 10px;text-align:left}
+.num{text-align:right!important}
+ul{margin:6px 0 0;padding-left:20px}
+footer{font-size:12px;color:#5c544b;margin-top:20px;border-top:1px solid #dfd7c8;padding-top:12px}
+@media print{body{background:#fff;padding:0}.card{border-color:#ccc}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>無聲溝通專題：口型辨識分析報告</h1>
+  <p class="meta">產出日期：${escHtml(new Date().toLocaleString("zh-TW"))} ｜ 資料來源：${escHtml(S.source)} ｜ 樣本 ${S.samples.length} 段、${S.labels.length} 種內容、${S.speakers.length} 位錄製者</p>
+</header>
+<div class="kpis">${kpiHtml}<div class="kpi"><small>隨機猜準確率</small><strong>${escHtml(pct(S.labels.length ? 1 / S.labels.length : NaN, 1))}</strong><span>${S.labels.length} 種內容</span></div></div>
+${sections}
+<footer>比對方法：MediaPipe Face Landmarker 逐格擷取 20 維嘴部特徵，扣除開頭靜止嘴型後以 DTW 最近鄰（1-NN）分類。</footer>
+</main>
+</body>
+</html>`;
+  }
+
   const EXPORTS = {
     samples() {
       const lr = new Map(S.results.loo.map((r) => [r.sample.id, r]));
+      const sp = new Map(S.results.split8020.map((r) => [r.sample.id, r]));
       const cr = new Map(S.results.cross.map((r) => [r.sample.id, r]));
       const res = (r) => (r ? (r.correct ? "正確" : "判成 " + r.pred) : "未評估");
-      const rows = [["編號", "內容", "錄製者", "影片檔名", "雲端資料夾", "雲端連結", "長度(秒)", "影格數", "漏抓影格", "上傳者", "上傳時間", "留一法結果", "跨錄製者結果"]];
+      const rows = [["編號", "內容", "錄製者", "影片檔名", "雲端資料夾", "雲端連結", "長度(秒)", "影格數", "漏抓影格", "上傳者", "上傳時間", "留一法結果", "8:2切分結果", "跨錄製者結果"]];
       for (const s of S.samples) {
         const q = s.quality || {};
         rows.push([s.id, s.label, s.speaker, s.video.name, s.video.folder, s.video.driveId ? LR.drive.viewUrl(s.video.driveId) : "",
-          q.duration ?? "", q.frames ?? "", q.missed ?? "", s.createdBy, s.createdAt, res(lr.get(s.id)), res(cr.get(s.id))]);
+          q.duration ?? "", q.frames ?? "", q.missed ?? "", s.createdBy, s.createdAt, res(lr.get(s.id)), res(sp.get(s.id)), res(cr.get(s.id))]);
       }
       LR.downloadText(`口型樣本清單-${stamp()}.csv`, LR.toCsv(rows), "text/csv;charset=utf-8");
     },
     matrix() {
       const sum = LR.summarize(S.results[S.mode], S.labels);
       if (!sum.n) { toast("目前的評估方式沒有結果可以匯出", "warn"); return; }
-      const rows = [[`${NAME[S.mode]}：實際＼判斷`, ...S.labels, "準確率"]];
+      const rows = [[`${NAME[S.mode]}：實際＼判斷`, ...S.labels, "召回率"]];
       S.labels.forEach((l, i) => {
         const n = sum.matrix[i].reduce((a, b) => a + b, 0);
         if (n) rows.push([l, ...sum.matrix[i], (sum.matrix[i][i] / n * 100).toFixed(1) + "%"]);
       });
       LR.downloadText(`混淆矩陣-${NAME[S.mode]}-${stamp()}.csv`, LR.toCsv(rows), "text/csv;charset=utf-8");
     },
+    matrixPng() { exportMatrixPng(); },
     accuracy() {
-      const rows = [["評估方式", "類別", "名稱", "答對", "樣本", "準確率"]];
-      for (const mode of ["loo", "cross"]) {
+      const fmtP = (x) => (Number.isFinite(x) ? (x * 100).toFixed(1) + "%" : "");
+      const rows = [["評估方式", "類別", "名稱", "答對", "樣本", "準確率", "精確率", "召回率", "F1"]];
+      for (const mode of MODES) {
         const sum = LR.summarize(S.results[mode], S.labels);
         if (!sum.n) continue;
-        rows.push([NAME[mode], "整體", "全部", sum.hit, sum.n, (sum.acc * 100).toFixed(1) + "%"]);
-        for (const p of sum.perLabel) rows.push([NAME[mode], "內容", p.key, p.hit, p.n, (p.hit / p.n * 100).toFixed(1) + "%"]);
-        for (const p of sum.perSpeaker) rows.push([NAME[mode], "錄製者", p.key, p.hit, p.n, (p.hit / p.n * 100).toFixed(1) + "%"]);
+        rows.push([NAME[mode], "整體", "全部", sum.hit, sum.n, fmtP(sum.acc), fmtP(sum.macroPrecision), fmtP(sum.macroRecall), fmtP(sum.macroF1)]);
+        for (const p of sum.perLabel) rows.push([NAME[mode], "內容", p.key, p.hit, p.n, fmtP(p.hit / p.n), fmtP(p.precision), fmtP(p.recall), fmtP(p.f1)]);
+        for (const p of sum.perSpeaker) rows.push([NAME[mode], "錄製者", p.key, p.hit, p.n, fmtP(p.hit / p.n), "", "", ""]);
       }
-      LR.downloadText(`準確率-${stamp()}.csv`, LR.toCsv(rows), "text/csv;charset=utf-8");
+      LR.downloadText(`準確率與F1-${stamp()}.csv`, LR.toCsv(rows), "text/csv;charset=utf-8");
+    },
+    html() {
+      LR.downloadText(`口型分析報告頁-${stamp()}.html`, buildReportHtml(), "text/html;charset=utf-8");
+      toast("已下載獨立 HTML 報告頁面，可直接分享或列印", "good");
     },
     md() { LR.downloadText(`口型分析報告-${stamp()}.md`, buildReport(), "text/markdown;charset=utf-8"); },
     async copy() {
@@ -835,6 +1102,13 @@
     renderEval();
     renderSamples();
   });
+  $("heatUnitSeg").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-unit]");
+    if (!b) return;
+    S.heatUnit = b.dataset.unit;
+    renderEval();
+  });
+  $("heatPngBtn").addEventListener("click", exportMatrixPng);
   ["fLabel", "fSpeaker", "fResult"].forEach((id) => $(id).addEventListener("change", renderSamples));
   const pickLocal = () => $("localInput").click();
   $("loadLocal").addEventListener("click", pickLocal);

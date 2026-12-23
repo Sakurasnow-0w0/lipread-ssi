@@ -591,9 +591,50 @@
     return D;
   };
 
-  /** mode = "loo"（留一法）或 "cross"（跨錄製者：只用其他人的範本）。 */
+  // 固定雜湊（FNV-1a 32-bit）：讓 8:2 切分每次重整結果都一致可重現，且不受錄影時間排序影響
+  function hashId(str) {
+    let h = 2166136261;
+    const s = String(str || "");
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  /** mode = "loo"（留一法）、"cross"（跨錄製者：只用其他人的範本）或 "split8020"（各詞依雜湊固定切 8:2）。 */
   LR.evaluate = function (samples, D, mode) {
     const n = samples.length, out = [];
+    if (mode === "split8020") {
+      const byLabel = new Map();
+      for (let i = 0; i < n; i++) {
+        const l = samples[i].label;
+        if (!byLabel.has(l)) byLabel.set(l, []);
+        byLabel.get(l).push(i);
+      }
+      const trainIdx = [], testIdx = [];
+      for (const idxs of byLabel.values()) {
+        if (idxs.length < 2) continue;
+        const sorted = idxs.slice().sort((a, b) => hashId(samples[a].id) - hashId(samples[b].id) || a - b);
+        const testN = Math.max(1, Math.round(sorted.length * 0.2));
+        for (let k = 0; k < sorted.length; k++) {
+          if (k < testN) testIdx.push(sorted[k]);
+          else trainIdx.push(sorted[k]);
+        }
+      }
+      for (const i of testIdx) {
+        const s = samples[i];
+        let best = -1, bd = Infinity, hasTruth = false;
+        for (const j of trainIdx) {
+          if (samples[j].label === s.label) hasTruth = true;
+          const d = D[i * n + j];
+          if (d < bd) { bd = d; best = j; }
+        }
+        if (best < 0 || !hasTruth) continue;
+        out.push({ sample: s, truth: s.label, pred: samples[best].label, nearest: samples[best], correct: samples[best].label === s.label });
+      }
+      return out;
+    }
     for (let i = 0; i < n; i++) {
       const s = samples[i];
       if (mode === "cross" && !s.speaker) continue;
@@ -626,9 +667,22 @@
       perSpeaker.set(sp, p);
     }
     const perLabel = labels.map((l, i) => {
-      const n = M[i].reduce((a, b) => a + b, 0);
-      return { key: l, n, hit: M[i][i] };
+      const rowN = M[i].reduce((a, b) => a + b, 0);
+      let colN = 0;
+      for (let r = 0; r < labels.length; r++) colN += M[r][i];
+      const tp = M[i][i];
+      const precision = colN ? tp / colN : NaN;
+      const recall = rowN ? tp / rowN : NaN;
+      const f1 = (precision > 0 && recall > 0) ? (2 * precision * recall) / (precision + recall) : (rowN ? 0 : NaN);
+      return { key: l, n: rowN, hit: tp, predN: colN, precision, recall, f1 };
     }).filter((x) => x.n > 0);
+    const meanFinite = (arr) => {
+      const vals = arr.filter(Number.isFinite);
+      return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : NaN;
+    };
+    const macroPrecision = meanFinite(perLabel.map((p) => p.precision));
+    const macroRecall = meanFinite(perLabel.map((p) => p.recall));
+    const macroF1 = meanFinite(perLabel.map((p) => p.f1));
     const confusions = [];
     labels.forEach((a, i) => labels.forEach((b, j) => {
       if (i !== j && M[i][j] > 0) {
@@ -637,7 +691,7 @@
       }
     }));
     confusions.sort((x, y) => y.count - x.count || y.share - x.share);
-    return { n: results.length, hit, acc: results.length ? hit / results.length : NaN, matrix: M, perLabel, perSpeaker: [...perSpeaker.values()], confusions };
+    return { n: results.length, hit, acc: results.length ? hit / results.length : NaN, macroPrecision, macroRecall, macroF1, matrix: M, perLabel, perSpeaker: [...perSpeaker.values()], confusions };
   };
 
   // ───────────────────────── 樣本格式 ─────────────────────────
