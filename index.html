@@ -265,6 +265,22 @@
       <section class="rec-panel" id="tab-recog" role="tabpanel" aria-labelledby="tabbtn-recog" hidden>
         <h2 class="sr-only">辨識測試</h2>
         <p class="rec-lede">錄或選一段影片，系統會跟資料庫裡的範本比對，唸出最像的內容。</p>
+        <div class="trial-box" id="trialBox">
+          <label class="check"><input type="checkbox" id="trialOn"><span><strong>實測模式</strong>：每次辨識都記下目標詞、結果、對不對</span></label>
+          <div id="trialFields" hidden>
+            <div class="field-row">
+              <div class="field">
+                <label for="trialTarget">這次要念的詞</label>
+                <select class="input" id="trialTarget"></select>
+              </div>
+              <div class="field">
+                <label for="trialTester">受測者</label>
+                <input class="input" id="trialTester" list="speakerList" maxlength="20" placeholder="代號，例如 A">
+              </div>
+            </div>
+            <p class="trial-prog" id="trialProg" aria-live="polite"></p>
+          </div>
+        </div>
         <div class="pick-row">
           <label class="btn primary lg pick touch-only">
             <input type="file" accept="video/*" capture="user" id="recogRecord" hidden>
@@ -281,6 +297,26 @@
           <label class="check"><input type="checkbox" id="autoSpeak" checked><span>自動唸出結果</span></label>
         </div>
         <div class="recog-result" id="recogResult" hidden></div>
+
+        <section class="trial-log" id="trialLog" aria-labelledby="trialLogH" hidden>
+          <div class="trial-log-h">
+            <h3 id="trialLogH">實測紀錄</h3>
+            <select class="input" id="trialFilter" aria-label="只看某位受測者"></select>
+          </div>
+          <div class="table-wrap"><table class="table trial-table" id="trialTable"></table></div>
+          <details class="trial-recent">
+            <summary>最近的紀錄</summary>
+            <ul class="recent" id="trialRecent"></ul>
+          </details>
+          <div class="actions trial-actions">
+            <button class="btn sm" type="button" id="trialCsv">匯出統計 CSV</button>
+            <button class="btn sm" type="button" id="trialCsvAll">匯出明細 CSV</button>
+            <button class="btn sm" type="button" id="trialJson">匯出 JSON</button>
+            <label class="btn sm pick"><input type="file" accept=".json,application/json" id="trialImport" hidden>匯入 JSON</label>
+            <button class="btn sm ghost danger" type="button" id="trialClear">清除全部</button>
+          </div>
+          <p class="help">紀錄只存在這台裝置的瀏覽器，不會上傳，登出也不會清掉。換裝置或多人分開測時，各自「匯出 JSON」，再到同一台「匯入 JSON」合併（重複的會自動略過）。</p>
+        </section>
       </section>
     </div>
 
@@ -317,6 +353,7 @@
 <script src="assets/phrases.js"></script>
 <script src="assets/fonts/kai-chars.js"></script>
 <script src="assets/core.js"></script>
+<script src="assets/trials.js"></script>
 <script>
 (function () {
   "use strict";
@@ -329,6 +366,10 @@
     samples: [], weights: null, loading: false, busy: false, stop: false,
     queue: [], nextId: 1, batch: [], recog: null,
   };
+  // 實測紀錄（下面「實測紀錄」段）：老師要求每個詞實測 GOAL 次
+  const GOAL = 10;
+  const T = LR.trials;
+  const FIRST = ((window.LR_PHRASES || []).find((g) => g.first) || { items: [] }).items;
   const video = $("video"), overlay = $("overlay");
 
   // ───────── 分頁 ─────────
@@ -421,6 +462,7 @@
     }
     updateButtons();
     if (G.phrase) setPhrase(G.phrase); else renderBank();
+    renderTrials();
   }
 
   let driveTouched = false;
@@ -1505,6 +1547,12 @@
     if (!S.recog) { toast("請先選擇要辨識的影片", "warn"); return; }
     if (!LR.gh.connected()) { toast("要先輸入通關碼才能取得範本", "warn"); LR.openSettings(); return; }
     if (new Set(S.samples.map((s) => s.label)).size < 2) { toast("資料庫至少要有 2 種內容才能辨識", "warn"); return; }
+    // 實測模式：先確認目標詞，免得辨識完才發現沒選
+    const trialTarget = $("trialOn").checked ? $("trialTarget").value : "";
+    if ($("trialOn").checked) {
+      if (!trialTarget) { toast("請先選這次要念的詞", "warn"); $("trialTarget").focus(); return; }
+      if (!S.samples.some((s) => s.label === trialTarget)) { toast(`資料庫裡沒有「${trialTarget}」的範本，這個詞不可能辨識對`, "warn"); return; }
+    }
     guard(async () => {
       setBadge("分析中", "accent");
       const file = S.recog;
@@ -1512,12 +1560,13 @@
       if (!S.weights) S.weights = LR.weights(S.samples);
       const ranked = LR.classify(r.frames, S.samples, S.weights);
       setBadge("辨識完成", "good");
-      renderRecog(ranked, r, file);
+      const trial = trialTarget ? logTrial(trialTarget, ranked) : null;
+      renderRecog(ranked, r, file, trial);
       if ($("autoSpeak").checked) speak(ranked[0].label);
     }, () => setBadge("失敗", "bad"));
   });
 
-  function renderRecog(ranked, r, file) {
+  function renderRecog(ranked, r, file, trial) {
     const top = ranked[0], best = top.dist;
     const rows = ranked.slice(0, 5).map((x) => el("li", null,
       el("span", { class: "name", text: x.label }),
@@ -1542,6 +1591,7 @@
       }, () => { fbBtn.textContent = "加入資料庫"; });
     });
     $("recogResult").replaceChildren(
+      trial ? trialBanner(trial) : null,
       el("div", { class: "recog-top" },
         el("div", { class: "recog-say" }, el("small", { text: "看起來是" }),
           // 子集字型沒收的字：整句改用黑體，不要一句混兩種字
@@ -1552,10 +1602,180 @@
       el("div", { class: "feedback" },
         el("strong", { text: "把這段也加入資料庫？" }),
         el("p", { class: "help", text: "答對就直接加入；答錯先改成正確答案。範本越多越準。" }),
+        trial ? el("p", { class: "help", text: "實測中建議先不要加入：測過的影片變成範本後，之後的實測就不算獨立測試了。" }) : null,
         el("div", { class: "field-row" }, fbLabel, fbSpeaker),
         el("div", { class: "actions", style: "margin-top:10px" }, fbBtn)));
     $("recogResult").hidden = false;
   }
+
+  // ───────── 實測紀錄 ─────────
+  // 紀錄存在 localStorage（assets/trials.js），不送後端。
+  const trialTester = () => LR.cleanText($("trialTester").value, LR.MAX_SPEAKER);
+
+  // 可選的目標詞：12 月實驗的詞排前面，再接資料庫裡其他有範本的詞
+  function trialWords() {
+    const lib = counts("label").map(([l]) => l);
+    const words = FIRST.filter((w) => lib.includes(w) || !lib.length).concat(lib.filter((w) => !FIRST.includes(w)));
+    return words.length ? words : FIRST.slice();
+  }
+  function trialsFor(tester) {
+    const all = T.all();
+    return tester ? all.filter((t) => t.tester === tester) : all;
+  }
+
+  function renderTrialTarget() {
+    const sel = $("trialTarget");
+    const keep = sel.value || LR.store.get("localStorage", "lr-trial-target") || "";
+    const done = new Map(T.stats(trialsFor(trialTester())).rows.map((r) => [r.target, r.n]));
+    const words = trialWords();
+    sel.replaceChildren(...words.map((w) => el("option", { value: w, text: `${w}（${done.get(w) || 0}/${GOAL}）` })));
+    if (words.includes(keep)) sel.value = keep;
+  }
+
+  function renderTrialProg() {
+    const tester = trialTester(), target = $("trialTarget").value;
+    if (!target) { $("trialProg").textContent = "資料庫還沒有範本，登入並載入後才能實測。"; return; }
+    const row = T.stats(trialsFor(tester)).rows.find((r) => r.target === target);
+    const n = row ? row.n : 0;
+    $("trialProg").replaceChildren(
+      el("span", { class: "trial-count" + (n >= GOAL ? " done" : "") }, `${n}/${GOAL}`),
+      `${tester ? `受測者 ${tester}` : "所有受測者"}念「${target}」已測 ${n} 次` +
+        (row ? `，答對 ${row.correct} 次（${LR.pct(row.acc)}）` : "") + (n >= GOAL ? "，已達標，可以換下一個詞。" : "。"));
+  }
+
+  function renderTrialTable() {
+    const f = $("trialFilter"), keep = f.value;
+    const testers = T.testers();
+    f.replaceChildren(el("option", { value: "", text: "所有受測者" }), ...testers.map((t) => el("option", { value: t, text: `受測者 ${t}` })));
+    f.value = testers.includes(keep) ? keep : "";
+    const list = trialsFor(f.value);
+    const words = trialWords();
+    const { rows, total } = T.stats(list, words);
+    // 還沒測過的詞也列出來，看得到還剩哪些
+    const seen = new Set(rows.map((r) => r.target));
+    const all = rows.concat(words.filter((w) => !seen.has(w)).map((w) => ({ target: w, n: 0, correct: 0, acc: NaN, wrong: [] })));
+    const accCls = (a) => (!Number.isFinite(a) ? "" : a >= 0.8 ? "good" : a >= 0.5 ? "warn" : "bad");
+    $("trialTable").replaceChildren(
+      el("thead", null, el("tr", null,
+        el("th", { scope: "col", text: "目標詞" }), el("th", { scope: "col", text: "進度" }),
+        el("th", { scope: "col", class: "num", text: "答對" }), el("th", { scope: "col", class: "num", text: "正確率" }),
+        el("th", { scope: "col", text: "最常錯成" }))),
+      el("tbody", null, all.map((r) => el("tr", null,
+        el("td", null, el("strong", { text: r.target })),
+        el("td", null, el("span", { class: "trial-bar", role: "img", "aria-label": `${r.n} / ${GOAL} 次` },
+          el("span", { style: `width:${Math.min(100, r.n / GOAL * 100)}%`, class: r.n >= GOAL ? "done" : "" })),
+          el("span", { class: "trial-n", text: `${r.n}/${GOAL}` })),
+        el("td", { class: "num", text: r.n ? String(r.correct) : "—" }),
+        el("td", { class: "num" }, r.n ? el("span", { class: "badge " + accCls(r.acc), text: LR.pct(r.acc) }) : "—"),
+        el("td", { class: "trial-wrong", text: r.wrong.length ? r.wrong.slice(0, 3).map(([w, c]) => `${w}×${c}`).join("、") : "—" })))),
+      el("tfoot", null, el("tr", null,
+        el("th", { scope: "row", text: "合計" }), el("td", { text: `${total.n} 次` }),
+        el("td", { class: "num", text: String(total.correct) }), el("td", { class: "num", text: LR.pct(total.acc, 1) }), el("td"))));
+
+    const recent = list.slice().reverse().slice(0, 20);
+    $("trialRecent").replaceChildren(...(recent.length ? recent.map((t) => el("li", null,
+      el("div", null,
+        el("strong", { text: t.target }), " → ", el("span", { class: t.correct ? "ok" : "ng", text: `${t.predicted || "（無結果）"}${t.correct ? "（對）" : "（錯）"}` }),
+        el("div", { class: "meta", text: `受測者 ${t.tester || "—"}，${LR.fmtDate(t.at)}` })),
+      el("button", { class: "btn ghost sm", type: "button", text: "刪除", "aria-label": `刪除這筆：${t.target}，${LR.fmtDate(t.at)}`,
+        onclick: () => { T.remove(t.id); toast("已刪除一筆實測紀錄", "info"); } })))
+      : [el("li", { class: "empty-line", text: "還沒有實測紀錄" })]));
+    $("trialLog").hidden = !$("trialOn").checked && !T.all().length;
+  }
+
+  function renderTrials() {
+    renderTrialTarget();
+    renderTrialProg();
+    renderTrialTable();
+  }
+
+  function logTrial(target, ranked) {
+    const t = T.add({
+      target, ranked, tester: trialTester(), by: LR.whoami(),
+      templates: S.samples.length, labels: new Set(S.samples.map((s) => s.label)).size,
+    });
+    // 同一段影片不要被記兩次：記完就清掉，下一次要重選或重錄
+    S.recog = null;
+    $("fileRecogName").textContent = "已記錄，請錄或選下一段。";
+    updateButtons();
+    const n = T.stats(trialsFor(t.tester)).rows.find((r) => r.target === target).n;
+    if (n === GOAL) {
+      const next = trialWords().find((w) => {
+        const row = T.stats(trialsFor(t.tester)).rows.find((r) => r.target === w);
+        return !row || row.n < GOAL;
+      });
+      if (next) { $("trialTarget").value = next; LR.store.set("localStorage", "lr-trial-target", next); renderTrials(); }
+      toast(`「${target}」已測滿 ${GOAL} 次` + (next ? `，自動換成「${next}」` : "，全部的詞都測完了"), "good", 6000);
+    }
+    return t;
+  }
+
+  function trialBanner(t) {
+    const undo = el("button", { class: "btn ghost sm", type: "button", text: "這次不算" });
+    const box = el("div", { class: "trial-banner " + (t.correct ? "ok" : "ng"), role: "status" },
+      el("span", null, el("strong", { text: t.correct ? "答對" : "答錯" }),
+        t.correct ? `：目標「${t.target}」` : `：目標「${t.target}」，辨識成「${t.predicted || "（無結果）"}」`),
+      undo);
+    undo.addEventListener("click", () => {
+      T.remove(t.id);
+      box.replaceChildren(el("span", { text: "這次已從實測紀錄刪除。" }));
+      box.className = "trial-banner";
+    });
+    return box;
+  }
+
+  const trialOnSaved = LR.store.get("localStorage", "lr-trial-on") === "1";
+  $("trialOn").checked = trialOnSaved;
+  $("trialFields").hidden = !trialOnSaved;
+  $("trialOn").addEventListener("change", () => {
+    const on = $("trialOn").checked;
+    LR.store.set("localStorage", "lr-trial-on", on ? "1" : "0");
+    $("trialFields").hidden = !on;
+    renderTrials();
+  });
+  $("trialTester").value = LR.cleanText(LR.store.get("localStorage", "lr-trial-tester") || "", LR.MAX_SPEAKER);
+  $("trialTester").addEventListener("input", () => { renderTrialTarget(); renderTrialProg(); });
+  $("trialTester").addEventListener("change", () => LR.store.set("localStorage", "lr-trial-tester", trialTester()));
+  $("trialTarget").addEventListener("change", () => { LR.store.set("localStorage", "lr-trial-target", $("trialTarget").value); renderTrialProg(); });
+  $("trialFilter").addEventListener("change", renderTrialTable);
+  T.onChange(renderTrials);
+  // 另一個分頁記了新的紀錄時也跟著更新
+  window.addEventListener("storage", (e) => { if (e.key === T.KEY) renderTrials(); });
+
+  const stampNow = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  const filtered = () => trialsFor($("trialFilter").value);
+  const fileTag = () => ($("trialFilter").value ? "-" + $("trialFilter").value : "");
+  $("trialCsv").addEventListener("click", () => {
+    if (!filtered().length) { toast("還沒有實測紀錄", "warn"); return; }
+    LR.downloadText(`實測統計${fileTag()}-${stampNow()}.csv`, LR.toCsv(T.statRows(filtered(), trialWords(), GOAL)), "text/csv;charset=utf-8");
+  });
+  $("trialCsvAll").addEventListener("click", () => {
+    if (!filtered().length) { toast("還沒有實測紀錄", "warn"); return; }
+    LR.downloadText(`實測明細${fileTag()}-${stampNow()}.csv`, LR.toCsv(T.detailRows(filtered())), "text/csv;charset=utf-8");
+  });
+  $("trialJson").addEventListener("click", () => {
+    if (!filtered().length) { toast("還沒有實測紀錄", "warn"); return; }
+    LR.downloadText(`實測紀錄${fileTag()}-${stampNow()}.json`, T.exportJson(filtered()), "application/json");
+  });
+  $("trialImport").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; e.target.value = "";
+    if (!f) return;
+    if (f.size > 5 * 1048576) { toast("檔案太大（超過 5 MB）", "bad"); return; }
+    try {
+      const { added, skipped } = T.importJson(await f.text());
+      toast(`匯入 ${added} 筆` + (skipped ? `，略過 ${skipped} 筆（重複或格式不對）` : ""), added ? "good" : "info");
+    } catch (err) { toast(err.message, "bad"); }
+  });
+  $("trialClear").addEventListener("click", async () => {
+    const n = T.all().length;
+    if (!n) { toast("沒有紀錄可以清除", "info"); return; }
+    const ok = await LR.confirm({
+      title: `清除全部 ${n} 筆實測紀錄？`,
+      body: "只會清掉這台裝置上的紀錄，清除後無法復原。\n建議先「匯出 JSON」留一份。",
+      ok: "清除", danger: true, typeToConfirm: "清除",
+    });
+    if (ok) { T.clear(); toast("已清除實測紀錄", "info"); }
+  });
 
   const inApp = LR.inAppBrowser();
   if (inApp) {
@@ -1572,6 +1792,7 @@
   prefillSpeaker();
   renderBank();
   renderDriveOpt();
+  renderTrials();
   refreshLibrary();
   LR.loadModel().catch((e) => toast("臉部模型載入失敗：" + e.message + "（需要連網）", "bad", 9000));
 })();

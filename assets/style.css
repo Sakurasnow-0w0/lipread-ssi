@@ -1296,3 +1296,35 @@ body.on-guide .col-side { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .dialog::backdrop { animation: none !important; }
 }
+
+/* ───────── 實測紀錄（index.html 辨識測試分頁） ───────── */
+.trial-box { margin: 4px 0 16px; padding: 14px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.trial-box #trialFields { margin-top: 12px; }
+.trial-box .field { margin-bottom: 8px; }
+.trial-box select.input { width: 100%; }
+.trial-prog { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); margin: 4px 0 0; }
+.trial-count { flex: none; min-width: 52px; text-align: center; padding: 3px 8px; border-radius: 999px; font-weight: 700; font-variant-numeric: tabular-nums; background: var(--accent-soft); color: var(--accent); }
+.trial-count.done { background: var(--good-soft); color: var(--good-ink); }
+.trial-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 15px; }
+.trial-banner.ok { background: var(--good-soft); color: var(--good-ink); }
+.trial-banner.ng { background: var(--bad-soft); color: var(--bad-ink); }
+.trial-banner strong { font-weight: 750; }
+.trial-log { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px; }
+.trial-log-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.trial-log-h h3 { font-size: 17px; }
+.trial-table td, .trial-table th { white-space: nowrap; }
+.table.trial-table tfoot th, .table.trial-table tfoot td { padding: 9px 10px; border-top: 1px solid var(--line-strong, var(--line)); border-bottom: 0; font-weight: 650; text-align: left; font-size: 14px; color: var(--ink); background: none; text-transform: none; letter-spacing: 0; }
+.table.trial-table tbody tr:last-child td { border-bottom: 0; }
+.table.trial-table tfoot td.num { text-align: right; }
+.trial-bar { display: inline-block; vertical-align: middle; width: 72px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-right: 8px; }
+.trial-bar > span { display: block; height: 100%; background: var(--accent); }
+.trial-bar > span.done { background: var(--good); }
+.trial-n { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.trial-wrong { color: var(--ink-2); font-size: 13px; }
+.trial-recent { margin-top: 12px; }
+.trial-recent summary { cursor: pointer; font-size: 14px; color: var(--ink-2); margin-bottom: 8px; }
+.trial-recent .ok { color: var(--good-ink); }
+.trial-recent .ng { color: var(--bad-ink); }
+.trial-recent li { align-items: center; }
+.trial-actions { margin-top: 14px; flex-wrap: wrap; }
+@media (max-width: 560px) { .trial-box .field-row { grid-template-columns: 1fr; } }
