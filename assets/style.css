@@ -226,7 +226,7 @@ select.input { padding: 7px 10px; font-size: 14px; width: auto; }
 .btn.danger { color: var(--bad-ink); }
 .btn.sm { padding: 5px 10px; font-size: 13px; }
 .btn.lg { padding: 12px 22px; font-size: 15px; }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+.btn:disabled, .btn[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; transform: none; }
 .actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .spacer { flex: 1; }
 .link { font-size: 13px; font-weight: 600; }
