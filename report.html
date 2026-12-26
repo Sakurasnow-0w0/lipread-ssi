@@ -91,6 +91,11 @@
           <button role="tab" data-mode="cross" aria-selected="false">跨錄製者</button>
         </div>
       </div>
+      <div class="split-bar" id="splitBar" hidden>
+        <p id="splitInfo"></p>
+        <p id="splitAvg" class="help"></p>
+        <button class="btn ghost sm" id="reSplit" type="button">換一組切分</button>
+      </div>
       <div id="evalEmpty" class="empty-line" hidden></div>
       <div class="eval-grid" id="evalBody">
         <div>
@@ -241,15 +246,19 @@
 
   const S = {
     samples: [], source: "", fromGitHub: false, D: null, results: { loo: [], split8020: [], cross: [] }, mode: "loo", heatUnit: "count",
+    split: null, seed: 1, splitRuns: null,
     videos: new Map(), labels: [], speakers: [], busy: false, loadGen: 0, pendingReload: false, speed: 0.5,
   };
   const m0 = LR.store.get("sessionStorage", "lr-mode");
   if (m0 === "cross" || m0 === "loo" || m0 === "split8020") S.mode = m0;
+  const seed0 = parseInt(LR.store.get("sessionStorage", "lr-split-seed"), 10);
+  if (Number.isInteger(seed0) && seed0 > 0) S.seed = seed0;
+  const SPLIT_RUNS = 10;   // 「多組切分平均」用幾組
 
   const MODES = ["loo", "split8020", "cross"];
   const DESC = {
     loo: "每次拿出一段當測試，其他全部當範本（包含同一位錄製者的其他錄影）。對應「使用者先錄好自己的範本」的情境。",
-    split8020: "每個詞固定取 80% 當範本、20% 當測試（以樣本編號雜湊分層切分，結果可重現）。對應 12 月實驗 8:2 訓練／驗證規格。",
+    split8020: "每種內容、每位錄製者的錄影各取 80% 當範本、20% 當測試（以樣本編號雜湊分層切分，結果可重現）。例：每人每詞 30 段 → 24 段訓練、6 段評估。對應 12 月實驗 8:2 訓練／驗證規格。",
     cross: "測試某位錄製者時，只用其他錄製者的範本。對應「新使用者沒錄範本就直接用」的情境，通常會明顯比較低。",
   };
   const NAME = { loo: "留一法", split8020: "8:2 切分", cross: "跨錄製者" };
@@ -344,10 +353,36 @@
     });
     if (gen != null && gen !== S.loadGen) return;
     S.results.loo = LR.evaluate(S.samples, S.D, "loo");
-    S.results.split8020 = LR.evaluate(S.samples, S.D, "split8020");
     S.results.cross = LR.evaluate(S.samples, S.D, "cross");
+    runSplit();
     show("report");
     renderAll();
+  }
+
+  // 8:2 切分：目前這組（S.seed）＋ 多組切分的平均；距離矩陣已算好，重切不用再跑 DTW
+  function runSplit() {
+    S.split = LR.splitSamples(S.samples, { seed: S.seed });
+    S.results.split8020 = LR.evaluate(S.samples, S.D, "split8020", { split: S.split });
+    const accs = [];
+    for (let k = 1; k <= SPLIT_RUNS; k++) {
+      const sum = LR.summarize(LR.evaluate(S.samples, S.D, "split8020", { seed: k }), S.labels);
+      if (sum.n) accs.push(sum.acc);
+    }
+    if (!accs.length) { S.splitRuns = null; return; }
+    const mean = accs.reduce((a, b) => a + b, 0) / accs.length;
+    const sd = Math.sqrt(accs.reduce((a, b) => a + (b - mean) ** 2, 0) / accs.length);
+    S.splitRuns = { n: accs.length, mean, sd, min: Math.min(...accs), max: Math.max(...accs) };
+  }
+  function splitCounts() {
+    let train = 0, test = 0;
+    for (const v of S.split || []) v === "test" ? test++ : train++;
+    return { train, test };
+  }
+  function splitAvgText() {
+    const r = S.splitRuns;
+    if (!r) return "";
+    const p1 = (x) => (x * 100).toFixed(1) + "%";
+    return `${r.n} 組不同切分的平均：${p1(r.mean)} ± ${p1(r.sd)}（最低 ${p1(r.min)}、最高 ${p1(r.max)}）`;
   }
 
   // ───────── 動畫小工具 ─────────
@@ -430,6 +465,7 @@
   function renderKpis() {
     const loo = LR.summarize(S.results.loo, S.labels);
     const cross = LR.summarize(S.results.cross, S.labels);
+    const split = LR.summarize(S.results.split8020, S.labels);
     const chance = S.labels.length ? 1 / S.labels.length : NaN;
     const int = (x) => String(Math.round(x));
     const p1 = (x) => (Number.isFinite(x) ? (x * 100).toFixed(1) + "%" : "—");
@@ -439,18 +475,19 @@
       ["錄製者", S.speakers.length, int, S.speakers.length ? S.speakers.join("、") : "尚未填寫代號"],
       ["留一法準確率", loo.acc, p1, loo.n ? `${loo.hit} / ${loo.n} 段答對` : "每種內容至少要 2 段", true],
       ["跨錄製者準確率", cross.acc, p1, cross.n ? `${cross.hit} / ${cross.n} 段答對` : "需要 2 位以上錄製者念同一內容", true],
+      ["8:2 評估準確率", split.acc, p1, split.n ? `評估組 ${split.hit} / ${split.n} 段答對` : "同一人念同一內容至少要 2 段", true],
     ];
     const below = (sum) => sum.n > 0 && Number.isFinite(chance) && sum.acc <= chance;
-    const lowLoo = below(loo), lowCross = below(cross);
+    const lowLoo = below(loo), lowCross = below(cross), lowSplit = below(split);
     $("kpis").replaceChildren(...tiles.map(([label, value, fmt, sub, hero], i) => {
       const v = el("div", { class: "kpi-value" });
-      const isLow = (i === 3 && lowLoo) || (i === 4 && lowCross);
+      const isLow = (i === 3 && lowLoo) || (i === 4 && lowCross) || (i === 5 && lowSplit);
       const node = el("div", { class: "kpi reveal" + (hero ? " hero" : "") + (isLow ? " below" : ""), style: `transition-delay:${i * 70}ms` },
         el("div", { class: "kpi-label", text: label }), v, el("div", { class: "kpi-sub", text: sub }));
       countUp(v, value, fmt, i * 70);
       return node;
     }));
-    const which = [lowLoo ? "留一法" : "", lowCross ? "跨錄製者" : ""].filter(Boolean).join("、");
+    const which = [lowLoo ? "留一法" : "", lowCross ? "跨錄製者" : "", lowSplit ? "8:2 切分" : ""].filter(Boolean).join("、");
     $("belowNote").hidden = !which;
     $("belowText").textContent = which
       ? `${which}的準確率沒有比亂猜（約 ${pct(chance)}）好。常見原因：每句的樣本太少（建議每句至少 5 段）、錄法不一致（閉嘴時機、距離），或標註錯誤。可以先看下面的「資料集概況」和「最常搞混」。`
@@ -485,6 +522,12 @@
     for (const b of $("modeSeg").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.mode === S.mode));
     for (const b of $("heatUnitSeg").querySelectorAll("button")) b.setAttribute("aria-selected", String(b.dataset.unit === S.heatUnit));
     $("evalDesc").textContent = DESC[S.mode];
+    $("splitBar").hidden = S.mode !== "split8020";
+    if (S.mode === "split8020") {
+      const c = splitCounts();
+      $("splitInfo").textContent = `訓練 ${c.train} 段、評估 ${c.test} 段（第 ${S.seed} 組切分，重新載入或新增樣本時原本的分組不會變）`;
+      $("splitAvg").textContent = splitAvgText();
+    }
     const results = S.results[S.mode];
     const sum = LR.summarize(results, S.labels);
     if (!results.length) {
@@ -493,7 +536,7 @@
       $("evalEmpty").textContent = S.mode === "loo"
         ? "還不能評估：每種內容至少要有 2 段樣本。"
         : S.mode === "split8020"
-        ? "還不能評估：每種內容至少要有 2 段樣本才能做 8:2 切分。"
+        ? "還不能評估：同一位錄製者念同一內容至少要有 2 段，才能分出訓練組和評估組。"
         : "還不能評估：需要至少 2 位錄製者念過相同的內容（記得在錄影頁填錄製者代號）。";
       return;
     }
@@ -644,7 +687,8 @@
     const LIMIT = 300;
     $("sampleBody").replaceChildren(...list.slice(0, LIMIT).map((s) => {
       const r = res.get(s.id);
-      const result = !r ? el("span", { class: "res-none", text: "— 未評估" })
+      const isTrain = S.mode === "split8020" && S.split && S.split[S.samples.indexOf(s)] === "train";
+      const result = !r ? el("span", { class: "res-none", text: isTrain ? "— 訓練用" : "— 未評估" })
         : r.correct ? el("span", { class: "res-ok", text: "✓ 正確" })
         : el("span", { class: "res-bad", text: `✗ 判成「${r.pred}」` });
       const q = s.quality || {};
@@ -949,6 +993,7 @@
       const sum = LR.summarize(S.results[mode], S.labels);
       out.push(`- ${NAME[mode]}準確率：${sum.n ? `${pct(sum.acc, 1)}（${sum.hit}/${sum.n}），Macro F1 ${pct(sum.macroF1, 1)}` : "無法評估"}`);
     }
+    if (S.splitRuns) out.push(`- 8:2 切分（第 ${S.seed} 組，訓練 ${splitCounts().train} 段、評估 ${splitCounts().test} 段）；${splitAvgText()}`);
     out.push(`- 隨機猜的準確率：約 ${pct(1 / S.labels.length, 1)}`);
     for (const mode of MODES) {
       const sum = LR.summarize(S.results[mode], S.labels);
@@ -993,6 +1038,7 @@
       return `<section class="card">
         <h2>${escHtml(NAME[mode])}</h2>
         <p class="desc">${escHtml(DESC[mode])}</p>
+        ${mode === "split8020" && S.split ? `<p class="desc">第 ${S.seed} 組切分：訓練 ${splitCounts().train} 段、評估 ${splitCounts().test} 段。${escHtml(splitAvgText())}</p>` : ""}
         <p class="summary">準確率 <strong>${escHtml(pct(sum.acc, 1))}</strong>（${sum.hit}/${sum.n}） ｜ Macro 精確率 ${escHtml(pct(sum.macroPrecision, 1))} ｜ Macro 召回率 ${escHtml(pct(sum.macroRecall, 1))} ｜ Macro F1 <strong>${escHtml(pct(sum.macroF1, 1))}</strong></p>
         <h3>混淆矩陣（${S.heatUnit === "pct" ? "列百分比" : "次數"}）</h3>
         <div class="tw"><table class="heat"><thead>${head}</thead><tbody>${body}</tbody></table></div>
@@ -1062,12 +1108,14 @@ ${sections}
       const sp = new Map(S.results.split8020.map((r) => [r.sample.id, r]));
       const cr = new Map(S.results.cross.map((r) => [r.sample.id, r]));
       const res = (r) => (r ? (r.correct ? "正確" : "判成 " + r.pred) : "未評估");
-      const rows = [["編號", "內容", "錄製者", "影片檔名", "雲端資料夾", "雲端連結", "長度(秒)", "影格數", "漏抓影格", "上傳者", "上傳時間", "留一法結果", "8:2切分結果", "跨錄製者結果"]];
-      for (const s of S.samples) {
+      const rows = [["編號", "內容", "錄製者", "影片檔名", "雲端資料夾", "雲端連結", "長度(秒)", "影格數", "漏抓影格", "上傳者", "上傳時間", "留一法結果", `8:2 分組（第 ${S.seed} 組）`, "8:2切分結果", "跨錄製者結果"]];
+      S.samples.forEach((s, i) => {
         const q = s.quality || {};
+        const isTrain = S.split && S.split[i] === "train";
         rows.push([s.id, s.label, s.speaker, s.video.name, s.video.folder, s.video.driveId ? LR.drive.viewUrl(s.video.driveId) : "",
-          q.duration ?? "", q.frames ?? "", q.missed ?? "", s.createdBy, s.createdAt, res(lr.get(s.id)), res(sp.get(s.id)), res(cr.get(s.id))]);
-      }
+          q.duration ?? "", q.frames ?? "", q.missed ?? "", s.createdBy, s.createdAt, res(lr.get(s.id)),
+          S.split ? (isTrain ? "訓練" : "評估") : "", isTrain ? "訓練用" : res(sp.get(s.id)), res(cr.get(s.id))]);
+      });
       LR.downloadText(`口型樣本清單-${stamp()}.csv`, LR.toCsv(rows), "text/csv;charset=utf-8");
     },
     matrix() {
@@ -1125,6 +1173,16 @@ ${sections}
     LR.store.set("sessionStorage", "lr-mode", S.mode);
     renderEval();
     renderSamples();
+  });
+  $("reSplit").addEventListener("click", () => {
+    if (!S.D || S.D.length !== S.samples.length ** 2) return;   // 還在重算距離
+    S.seed = S.seed % 999 + 1;
+    LR.store.set("sessionStorage", "lr-split-seed", String(S.seed));
+    runSplit();
+    renderKpis();
+    renderEval();
+    renderSamples();
+    toast(`已換成第 ${S.seed} 組切分`, "good");
   });
   $("heatUnitSeg").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-unit]");
