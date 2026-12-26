@@ -1571,7 +1571,7 @@
     const rows = ranked.slice(0, 5).map((x) => el("li", null,
       el("span", { class: "name", text: x.label }),
       el("span", { class: "track", tabindex: "0", "data-tip": `${x.label}\n距離 ${x.dist.toFixed(3)}（越小越像）\n最接近的範本：錄製者 ${x.sample.speaker || "—"}` },
-        el("span", { class: "fill", style: `width:${(best / x.dist * 100).toFixed(1)}%` })),
+        el("span", { class: "fill", style: `width:${(x.dist > 0 ? best / x.dist * 100 : 100).toFixed(1)}%` })),
       el("span", { class: "val", text: x.dist.toFixed(3) })));
     const fbLabel = el("input", { class: "input", value: top.label, maxlength: "40", list: "labelList", "aria-label": "正確答案" });
     const fbSpeaker = el("input", { class: "input", placeholder: "錄製者代號", maxlength: "20", list: "speakerList", "aria-label": "錄製者代號" });
