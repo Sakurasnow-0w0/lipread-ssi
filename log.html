@@ -269,6 +269,7 @@
     S.show = b.dataset.show;
     for (const x of $("showSeg").querySelectorAll("button")) x.setAttribute("aria-selected", String(x === b));
     $("typeFilter").disabled = S.show === "system";
+    if (S.show === "system") { S.type = ""; $("typeFilter").value = ""; }
     render();
   });
   $("typeFilter").addEventListener("change", () => { S.type = $("typeFilter").value; render(); });
