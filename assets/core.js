@@ -723,7 +723,7 @@
       dims: DIM,
       frames: f,
       lips,
-      quality: { frames: num(q.frames), missed: num(q.missed), duration: num(q.duration) },
+      quality: { frames: num(q.frames), missed: num(q.missed), duration: num(q.duration), source: q.source === "live" || q.source === "file" ? q.source : "" },
       createdAt: typeof o.createdAt === "string" && Number.isFinite(Date.parse(o.createdAt)) ? o.createdAt : "",
       createdBy: LR.cleanText(o.createdBy, 60),
       consent: o.consent && typeof o.consent === "object" && Number.isFinite(Date.parse(o.consent.at))
