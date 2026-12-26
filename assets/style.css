@@ -1123,6 +1123,12 @@ body.on-guide .col-side { display: none; }
 .rec-tile:active { transform: scale(.96); }
 .rec-tile .n { position: absolute; right: 5px; top: 3px; font-size: 11px; color: var(--ink-2); }
 .rec-tile[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--ink); }
+.rec-tile.goal { overflow: hidden; }
+.rec-tile.goal .n { font-variant-numeric: tabular-nums; }
+.rec-tile.goal .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.rec-tile.goal .bar::after { content: ""; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 0)); background: var(--brand); }
+.rec-tile.goal.ok .n { color: var(--brand); font-weight: 700; }
+.rec-goal-sum { margin-left: auto; font-size: 12px; }
 .rec-grp.core .rec-tile { --sw: var(--tile-core); font-weight: 700; box-shadow: inset 0 0 0 1px var(--tile-core-line); }
 .rec-grp.core .rec-tile[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--ink); }
 .rec-grp.core { --sw: var(--tile-core); }
