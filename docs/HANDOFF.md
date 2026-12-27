@@ -67,13 +67,15 @@ Google Apps Script（Code.gs）
 | `assets/phrases.js` | 常用句庫；頂端 `first: true` 群組為 12 月實驗的 5 組兩字詞（你好、謝謝、不要、吃飯、喝水），改詞表後需重產楷體子集 |
 | `assets/fonts/wenkai-tc-subset.woff2`、`assets/fonts/kai-chars.js`、`tools/make-kai-subset.py` | 霞鶩文楷 TC 句庫子集字型（OFL-1.1）與產生工具；句子含未收字時整句改用黑體 |
 | `assets/style.css` | 全部樣式（含 `.pg-record` 溝通板色彩 token 與互動動畫、`.cam-stage` 縮放容器、自繪勾選框）；未登入時 `body.locked` / `html.prelock` 隱藏內容 |
-| `index.html` | 錄影頁（溝通板風格）：引導錄影、上傳影片、辨識測試 |
+| `index.html` | 錄影頁（溝通板風格）：引導錄影、上傳影片、辨識測試（含實測模式） |
+| `assets/trials.js` | 實測紀錄 `LR.trials`：每次辨識記下目標詞、結果、對不對，算每詞正確率，匯出 CSV／JSON、匯入合併。**只存在瀏覽器 localStorage（`lr-trials-v1`），不經後端、登出也不會清掉** |
 | `report.html` | 分析報告：KPI、三種評估（留一法／8:2 切分／跨錄製者）、混淆矩陣（次數／百分比切換、點格篩選、PNG 匯出）、Precision／Recall／F1、嘴型重播、資料集、使用統計、樣本清單、獨立 HTML 報告頁與各格式匯出、刪除 |
 | `schedule.html` / `log.html` / `architecture.html` | 日程、日誌、系統架構說明 |
 | `privacy.html` | 隱私權與使用規範（**唯一不用登入就能看**的頁面） |
 | `apps-script/Code.gs` | 後端（需整份貼到 Apps Script，設定在指令碼屬性） |
 | `tests/backend.test.js` | 後端自動測試：`node tests/backend.test.js` |
 | `tests/core.test.js` | 前端核心模組自動測試：`node tests/core.test.js`（DTW、8:2 切分與 Precision／Recall／F1、樣本驗證、CSV 防注入、句庫與字型子集一致性） |
+| `tests/trials.test.js` | 實測紀錄自動測試：`node tests/trials.test.js` |
 
 ---
 
