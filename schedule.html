@@ -42,29 +42,24 @@
 
   <div id="page" class="report-stack" hidden>
     <!-- 總截止倒數 -->
-    <section class="card countdown-card reveal" id="finalCard">
+    <section class="card countdown-card" id="finalCard">
       <div class="cd-head">
         <div>
           <div class="eyebrow" id="finalEyebrow">專題總截止</div>
-          <h2 class="cd-title" id="finalTitle">尚未設定</h2>
-          <p class="help" id="finalDate"></p>
+          <h2 class="cd-main" id="cdMain">尚未設定</h2>
+          <p class="cd-meta" id="finalMeta"></p>
         </div>
         <button class="btn sm" id="editFinal" type="button">設定截止日</button>
       </div>
-      <div class="cd-digits" id="cdDigits" aria-live="off">
-        <div><span id="cdD">—</span><small>天</small></div>
-        <div><span id="cdH">—</span><small>時</small></div>
-        <div><span id="cdM">—</span><small>分</small></div>
-        <div><span id="cdS">—</span><small>秒</small></div>
-      </div>
       <div class="cd-progress" id="cdProgressWrap" hidden>
+        <div class="cd-progress-label" id="cdProgressLabel">待辦完成進度</div>
         <div class="cd-progress-bar"><span id="cdProgress"></span></div>
         <div class="cd-progress-meta"><span id="cdDone"></span><span id="cdLeft"></span></div>
       </div>
     </section>
 
     <!-- 時間軸 -->
-    <section class="card reveal" id="timelineCard">
+    <section class="card" id="timelineCard">
       <div class="card-h">
         <h2>時間軸</h2>
         <p>從今天到專題截止，未完成待辦的截止日分布。點圓點（電腦上也可以滑過）看內容。</p>
@@ -74,7 +69,7 @@
 
     <div class="layout">
       <div class="col-main">
-        <section class="card reveal">
+        <section class="card">
           <div class="card-h row">
             <div><h2>待辦</h2><p id="taskSummary"></p></div>
           </div>
@@ -209,31 +204,36 @@
   }
 
   // ───────── 倒數 ─────────
+  // 平常只說還有幾天；48 小時內才換成時、分。天數用日曆天算，和待辦清單的「剩 N 天」一致
+  function countdownText(at) {
+    const ms = new Date(at).getTime() - Date.now();
+    const days = daysLeft(at.slice(0, 10));
+    if (ms <= 0) return { state: "past", text: days < 0 ? `已逾期 ${-days} 天` : "今天已截止" };
+    const mins = Math.ceil(ms / 60000);
+    if (mins < 60) return { state: "urgent", text: `剩 ${mins} 分` };
+    if (mins <= 48 * 60) return { state: "urgent", text: `剩 ${Math.floor(mins / 60)} 小時${mins % 60 ? ` ${mins % 60} 分` : ""}` };
+    return { state: "", text: `還有 ${days} 天` };
+  }
   function tick() {
     const f = S.sch.final;
-    if (!f) {
-      ["cdD", "cdH", "cdM", "cdS"].forEach((id) => ($(id).textContent = "—"));
-      return;
-    }
-    const end = new Date(f.at).getTime();
-    let ms = end - Date.now();
-    const past = ms < 0;
-    $("finalCard").classList.toggle("past", past);
-    $("finalEyebrow").textContent = past ? "專題總截止（已過）" : "專題總截止倒數";
-    ms = Math.abs(ms);
-    const d = Math.floor(ms / DAY), h = Math.floor(ms / 3600000) % 24, m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
-    $("cdD").textContent = d; $("cdH").textContent = pad(h); $("cdM").textContent = pad(m); $("cdS").textContent = pad(s);
+    const c = f ? countdownText(f.at) : { state: "", text: "尚未設定" };
+    $("finalCard").classList.toggle("past", c.state === "past");
+    $("finalCard").classList.toggle("urgent", c.state === "urgent");
+    $("finalEyebrow").textContent = c.state === "past" ? "專題總截止（已過）" : "專題總截止";
+    $("cdMain").textContent = c.text;
   }
 
   // ───────── 繪製 ─────────
   function render() {
     const f = S.sch.final;
-    $("finalTitle").textContent = f ? f.title : "尚未設定";
-    $("finalDate").textContent = f ? new Date(f.at).toLocaleString("zh-TW", { year: "numeric", month: "long", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "管理員可以按右邊按鈕設定";
+    const at = f && new Date(f.at);
+    $("finalMeta").textContent = f
+      ? `${f.title}・${at.getFullYear() !== new Date().getFullYear() ? at.getFullYear() + "/" : ""}${fmtDay(f.at.slice(0, 10))}${f.at.slice(11)}`
+      : isAdmin() ? "按「設定截止日」建立倒數" : "等待管理員設定";
     $("editFinal").hidden = !isAdmin();
     tick();
     clearInterval(S.timer);
-    S.timer = setInterval(tick, 1000);
+    S.timer = setInterval(tick, 30000);
 
     const tasks = S.sch.tasks;
     const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
@@ -268,7 +268,6 @@
     $("doneSummary").textContent = `已完成（${done.length}）`;
     $("doneList").replaceChildren(...done.sort((a, b) => (b.doneAt || "").localeCompare(a.doneAt || "")).map(taskRow));
     renderTimeline(open);
-    document.querySelectorAll(".reveal:not(.in)").forEach((n) => n.classList.add("in"));
   }
 
   function dueText(t) {
@@ -376,7 +375,7 @@
   $("reload").addEventListener("click", load);
   $("emptyConnect").addEventListener("click", () => LR.openSettings());
   LR.events.addEventListener("connection", load);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && LR.api.ready()) load(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && LR.api.ready()) { tick(); load(); } });
   load();
 })();
 </script>

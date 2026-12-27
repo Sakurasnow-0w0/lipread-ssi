@@ -90,7 +90,7 @@
   LR.initTooltip();
 
   const TYPES = { "進度": "trend", "會議": "users", "老師意見": "cap", "問題": "alert", "想法": "bulb" };
-  const S = { journal: [], commits: [], page: 0, more: true, show: "all", type: "", busy: false };
+  const S = { journal: [], commits: [], page: 0, more: true, show: "all", type: "", busy: false, openDays: new Set() };
   $("jType").replaceChildren(...Object.keys(TYPES).map((t) => el("option", { value: t, text: t })));
   $("typeFilter").append(...Object.keys(TYPES).map((t) => el("option", { value: t, text: t })));
   const localDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -187,15 +187,41 @@
     for (const it of items) { if (!byDay.has(it.day)) byDay.set(it.day, []); byDay.get(it.day).push(it); }
     const box = $("timeline");
     if (!items.length) {
-      box.replaceChildren(el("p", { class: "empty-line", text: S.show === "system" ? "還沒有系統活動。" : "還沒有日誌，從右邊寫第一篇吧。" }));
+      box.replaceChildren(el("p", { class: "empty-line", text: S.show === "system" ? "還沒有系統活動。" : "還沒有日誌，寫下第一篇吧。" }));
     } else {
-      box.replaceChildren(...[...byDay.entries()].map(([day, list], i) => el("section", { class: "log-day reveal", style: `transition-delay:${Math.min(i * 60, 400)}ms` },
-        el("h3", { class: "log-day-h", text: dayTitle(day) }),
-        el("ol", { class: "log-list" }, list.map((it) => (it.src === "journal" ? journalItem(it.j) : systemItem(it.g)))))));
-      setTimeout(() => box.querySelectorAll(".reveal").forEach((n) => n.classList.add("in")), 30);
+      box.replaceChildren(...[...byDay.entries()].map(([day, list]) => {
+        // 當天的上傳收成一行放最上面；手寫日誌、刪除與其他操作照常攤開
+        const isUpload = (it) => it.src === "system" && it.g.kind === "sample";
+        const uploads = list.filter(isUpload), rest = list.filter((it) => !isUpload(it));
+        return el("section", { class: "log-day" },
+          el("h3", { class: "log-day-h", text: dayTitle(day) }),
+          uploads.length ? uploadFold(day, uploads.map((it) => it.g)) : null,
+          rest.length ? el("ol", { class: "log-list" }, rest.map((it) => (it.src === "journal" ? journalItem(it.j) : systemItem(it.g)))) : null);
+      }));
     }
     $("more").hidden = !S.more || S.show === "journal" || !!S.type;
     renderStats();
+  }
+
+  // 名字前的「訪客：」「管理員：」是後端加的，改成小標籤顯示。只看最前面那一個，
+  // 後面的字一律當成名字：有人取名「管理員：王」（存成「訪客：管理員：王」）仍然是灰色的訪客標籤
+  function authorNode(raw) {
+    const m = String(raw || "").match(/^(訪客|管理員)(?:：([\s\S]*))?$/);
+    if (!m) return el("span", { class: "who" }, el("strong", { text: raw || "—" }));
+    return el("span", { class: "who" },
+      el("span", { class: "badge" + (m[1] === "管理員" ? " admin" : ""), text: m[1] }),
+      m[2] ? el("strong", { text: m[2] }) : null);
+  }
+
+  function uploadFold(day, groups) {
+    const people = new Set(groups.map((g) => g.actor)).size;
+    const total = groups.reduce((n, g) => n + g.count, 0);
+    // render() 每次都整塊重畫，所以展開狀態另外記著
+    const det = el("details", { class: "log-fold", open: S.openDays.has(day) },
+      el("summary", null, LR.icon("video", 15), el("span", { text: `上傳：${people} 人共 ${total} 段樣本` })),
+      el("ol", { class: "log-list" }, groups.map(systemItem)));
+    det.addEventListener("toggle", () => { if (det.open) S.openDays.add(day); else S.openDays.delete(day); });
+    return det;
   }
 
   function journalItem(j) {
@@ -214,7 +240,7 @@
           el("strong", { class: "log-title", text: j.title }),
           del),
         j.body ? el("div", { class: "log-body", text: j.body }) : null,
-        el("div", { class: "log-meta", text: `${j.author || "—"}・${Number.isFinite(Date.parse(j.createdAt)) ? hhmm(new Date(j.createdAt)) : ""}` })));
+        el("div", { class: "log-meta" }, authorNode(j.author), Number.isFinite(Date.parse(j.createdAt)) ? "・" + hhmm(new Date(j.createdAt)) : "")));
   }
 
   function systemItem(g) {
@@ -232,9 +258,10 @@
     else text = g.text;
     const time = g.count > 1 && hhmm(g.from) !== hhmm(g.time) ? `${hhmm(g.from)}–${hhmm(g.time)}` : hhmm(g.time);
     const icon = { sample: "video", delete: "trash", task: "check" }[g.kind] || "info";
-    return el("li", { class: "log-item system" },
+    const removal = g.kind === "delete" || /^刪除/.test(g.verb || g.text || "");
+    return el("li", { class: "log-item system" + (removal ? " removal" : "") },
       el("div", { class: "log-dot small", "aria-hidden": "true" }, LR.icon(icon, 13)),
-      el("div", { class: "log-sys" }, el("strong", { text: g.actor }), " ", text, el("span", { class: "log-meta", text: "　" + time })));
+      el("div", { class: "log-sys" }, authorNode(g.actor), " ", text, el("span", { class: "log-meta", text: "　" + time })));
   }
 
   function renderStats() {

@@ -29,7 +29,7 @@
   </div>
 
   <div class="report-stack">
-    <section class="card reveal">
+    <section class="card">
       <div class="card-h">
         <h2>一段影片走過的路</h2>
         <p>從錄影到辨識出結果、唸出來的完整流程。</p>
@@ -37,7 +37,7 @@
       <ol class="flow" id="flow"></ol>
     </section>
 
-    <section class="card reveal">
+    <section class="card">
       <div class="card-h">
         <h2>心智圖</h2>
         <p>五大部分與底下用到的技術。</p>
@@ -49,7 +49,7 @@
       </div>
     </section>
 
-    <section class="card reveal">
+    <section class="card">
       <div class="card-h">
         <h2>技術清單</h2>
         <p>做報告時可以直接引用。</p>
@@ -96,7 +96,7 @@
 
   const BRANCHES = [
     {
-      id: "ui", title: "使用者介面", sub: "網站的五個分頁", color: 1,
+      id: "ui", title: "使用者介面", sub: "網站的五個分頁",
       children: [
         { id: "input", title: "錄影頁（前台）", sub: "多段上傳、勾選批次標註、手機錄影",
           what: "上傳或直接錄下口型影片，標註「念的內容」與錄製者。",
@@ -118,7 +118,7 @@
       ],
     },
     {
-      id: "rec", title: "辨識技術", sub: "從影片到判斷結果", color: 2,
+      id: "rec", title: "辨識技術", sub: "從影片到判斷結果",
       children: [
         { id: "mediapipe", title: "MediaPipe Face Landmarker", sub: "Google 的臉部節點偵測模型",
           what: "給一張影像，找出臉上 478 個 3D 節點，以及 52 個表情係數（blendshapes，例如 jawOpen 下巴張開程度）。",
@@ -151,7 +151,7 @@
       ],
     },
     {
-      id: "be", title: "後端服務", sub: "Google Apps Script", color: 3,
+      id: "be", title: "後端服務", sub: "Google Apps Script",
       children: [
         { id: "gas", title: "Google Apps Script", sub: "免費、免架伺服器的後端",
           what: "Google 提供的雲端 JavaScript 執行環境，部署成「網頁應用程式」後就有一個網址可以接收請求。",
@@ -175,7 +175,7 @@
       ],
     },
     {
-      id: "data", title: "資料儲存", sub: "影片與數據分開放", color: 4,
+      id: "data", title: "資料儲存", sub: "影片與數據分開放",
       children: [
         { id: "repo", title: "GitHub 私有 repo", sub: "只有協作者讀得到",
           what: "存口型數據（data/samples/）、手寫日誌（data/journal/）、日程（data/schedule.json）。",
@@ -193,7 +193,7 @@
       ],
     },
     {
-      id: "deploy", title: "部署與安全", sub: "怎麼上線、怎麼保護資料", color: 5,
+      id: "deploy", title: "部署與安全", sub: "怎麼上線、怎麼保護資料",
       children: [
         { id: "pages", title: "GitHub Pages", sub: "免費的靜態網站託管",
           what: "把 repo 裡的 HTML、CSS、JS 直接變成網站：sakurasnow-0w0.github.io/lipread-ssi",
@@ -241,15 +241,16 @@
     b.children.forEach((c) => all.set(c.id, Object.assign({ branch: b }, c)));
   });
 
-  $("flow").replaceChildren(...FLOW.map((f, i) => el("li", { class: "flow-step", style: `--i:${i}` },
+  $("flow").replaceChildren(...FLOW.map((f) => el("li", { class: "flow-step" },
     el("button", { type: "button", class: "flow-btn", "data-id": f.node },
       el("span", { class: "flow-n", text: f.n }),
       el("strong", { text: f.title }),
       el("span", { class: "flow-text", text: f.text })))));
 
+  const pad2 = (n) => String(n).padStart(2, "0");
   $("mmRoot").replaceChildren(el("strong", { text: ROOT.title }), el("small", { text: ROOT.sub }));
-  $("mmBranches").replaceChildren(...BRANCHES.map((b, bi) => el("div", { class: "mm-branch", style: `--c:var(--c${b.color});--i:${bi}` },
-    el("button", { type: "button", class: "mm-node mm-head", "data-id": b.id }, el("strong", { text: b.title }), el("small", { text: b.sub })),
+  $("mmBranches").replaceChildren(...BRANCHES.map((b, bi) => el("div", { class: "mm-branch" },
+    el("button", { type: "button", class: "mm-node mm-head", "data-id": b.id }, el("span", { class: "mm-num", "aria-hidden": "true", text: pad2(bi + 1) }), el("strong", { text: b.title }), el("small", { text: b.sub })),
     el("ul", { class: "mm-children" }, b.children.map((c, ci) => el("li", { style: `--j:${ci}` },
       el("button", { type: "button", class: "mm-node mm-leaf", "data-id": c.id }, el("strong", { text: c.title }), el("small", { text: c.sub }))))))));
 
@@ -276,7 +277,6 @@
       const p = document.createElementNS(ns, "path");
       p.setAttribute("d", `M${x0},${y0} C${x0},${my} ${x1},${my} ${x1},${y1}`);
       p.setAttribute("class", "mm-path");
-      p.style.stroke = `var(--c${BRANCHES[i].color})`;
       p.style.setProperty("--i", i);
       svg.append(p);
     });
@@ -322,9 +322,8 @@
   $("detail").addEventListener("click", (e) => { if (e.target === $("detail")) $("detail").close(); });
   $("detail").addEventListener("close", () => document.querySelectorAll(".mm-node.active").forEach((x) => x.classList.remove("active")));
 
-  // 進場動畫
+  // 連線畫出來的動畫
   setTimeout(() => {
-    document.querySelectorAll(".reveal").forEach((n) => n.classList.add("in"));
     $("mindmap").classList.add("in");
     drawLines();
   }, 30);
