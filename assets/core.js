@@ -1799,7 +1799,8 @@
       btnCancel.hidden = !LR.mode(); // 還沒登入就不能取消
       setTab(LR.mode() === "github" ? "github" : "team");
       if (!dlg.open) dlg.showModal();
-      setTimeout(() => (first ? $f(t ? "setCode" : "setName") : btnCancel).focus(), 30);
+      setTimeout(() => (first ? $f(t ? "setCode" : "setName") : btnCancel).focus({ preventScroll: true }), 30);
+      dlg.scrollTop = 0; // showModal 會先聚焦歡迎區底部的連結，把表單標題捲出畫面
     };
     btnCancel.addEventListener("click", () => { if (LR.mode()) dlg.close(); });
     // 按 Esc 也不能在未登入時關掉
