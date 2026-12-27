@@ -364,13 +364,17 @@
     const lm = res.faceLandmarks[0];
     const conn = mp.FaceLandmarker.FACE_LANDMARKS_LIPS;
     const lw = Math.max(2, ctx.canvas.width / 320);
-    drawer.drawConnectors(lm, conn, { color: "#ff4d6d", lineWidth: lw });
+    // 先墊半透明深色外框再畫白線與白點：淺膚色、牙齒或暗背景上都看得清楚，也和錄影頁的白色節點一致
+    drawer.drawConnectors(lm, conn, { color: "rgba(0, 0, 0, 0.6)", lineWidth: lw * 2.2 });
+    drawer.drawConnectors(lm, conn, { color: "#ffffff", lineWidth: lw });
     if (!lipIdx) {
       const s = new Set();
       for (const c of conn) { s.add(c.start); s.add(c.end); }
       lipIdx = [...s];
     }
-    drawer.drawLandmarks(lipIdx.map((i) => lm[i]), { color: "#ffd166", radius: lw * 0.8, lineWidth: 0 });
+    const pts = lipIdx.map((i) => lm[i]);
+    drawer.drawLandmarks(pts, { color: "rgba(0, 0, 0, 0.55)", radius: lw * 1.15, lineWidth: 0 });
+    drawer.drawLandmarks(pts, { color: "#ffffff", radius: lw * 0.8, lineWidth: 0 });
   }
 
   // 減去開頭靜止嘴型（降低個人差異），並裁掉前後沒動作的影格
@@ -1494,8 +1498,6 @@
     );
     renderChip();
     LR.hydrateIcons();
-    // 卡片依序淡入（減少動態效果的設定會關掉）
-    if (!LR.reducedMotion()) document.querySelectorAll("main .card, main .kpi, main .page-head").forEach((n, i) => { n.style.setProperty("--enter", i); n.classList.add("enter"); });
     LR.events.addEventListener("connection", renderChip);
 
     const dlg = buildSettingsDialog();

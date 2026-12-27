@@ -31,7 +31,7 @@
       <input type="file" id="localInput" webkitdirectory multiple hidden>
       <button class="btn" id="reload">重新整理</button>
       <details class="menu" id="exportMenu">
-        <summary class="btn primary" id="exportBtn" aria-disabled="true">匯出 ▾</summary>
+        <summary class="btn" id="exportBtn" aria-disabled="true">匯出 ▾</summary>
         <div class="menu-list" role="menu">
           <button type="button" role="menuitem" data-export="samples">樣本清單（CSV）<small>每段的內容、錄製者、結果，Excel 可開</small></button>
           <button type="button" role="menuitem" data-export="matrix">混淆矩陣（CSV）<small>目前選的評估方式</small></button>
@@ -79,7 +79,7 @@
       <a href="#secList">樣本清單</a>
     </nav>
 
-    <section class="card reveal" id="secAcc">
+    <section class="card" id="secAcc">
       <div class="card-h row">
         <div>
           <h2>辨識準確率</h2>
@@ -127,7 +127,7 @@
       <p class="note">比對方法：每格取 20 維嘴部特徵，扣掉開頭靜止嘴型後，用 DTW 找最接近的範本（1-NN）。特徵標準化係數用全部樣本計算。</p>
     </section>
 
-    <section class="card reveal" id="lipSection">
+    <section class="card" id="lipSection">
       <div class="card-h">
         <h2>嘴型重播</h2>
         <p>把抓到的嘴唇輪廓做成動畫，兩段並排比較。虛線是開頭閉嘴時的輪廓。按「最常搞混」旁的「比較嘴型」會自動帶入。</p>
@@ -147,7 +147,7 @@
       </div>
     </section>
 
-    <section class="card reveal" id="secData">
+    <section class="card" id="secData">
       <div class="card-h">
         <h2>資料集概況</h2>
         <p>每種內容收集了幾段、由誰錄的。少於 5 段的格子標 ▲，建議補錄。</p>
@@ -164,7 +164,7 @@
       </div>
     </section>
 
-    <section class="card reveal" id="secUsage">
+    <section class="card" id="secUsage">
       <div class="card-h">
         <h2>使用統計</h2>
         <p>系統被用了多少：誰在上傳、哪幾天比較活躍、資料有沒有同意紀錄。</p>
@@ -183,7 +183,7 @@
       </div>
     </section>
 
-    <section class="card reveal" id="secList">
+    <section class="card" id="secList">
       <div class="card-h row">
         <div>
           <h2>樣本清單</h2>
@@ -404,12 +404,6 @@
     fills.forEach((f, i) => { f.classList.add("grow"); f.style.transitionDelay = `${Math.min(i * 45, 600)}ms`; f.style.width = "0"; });
     requestAnimationFrame(() => requestAnimationFrame(() => fills.forEach((f) => (f.style.width = f.dataset.w))));
   }
-  const io = "IntersectionObserver" in window
-    ? new IntersectionObserver((ents) => ents.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { threshold: 0.08 })
-    : null;
-  function reveal() {
-    document.querySelectorAll(".reveal:not(.in)").forEach((n) => (io && animate() ? io.observe(n) : n.classList.add("in")));
-  }
 
   // ───────── 繪製 ─────────
   function renderAll() {
@@ -420,7 +414,6 @@
     renderFilters();
     renderSamples();
     setupPlayers();
-    reveal();
   }
 
   // ───────── 使用統計 ─────────
@@ -482,7 +475,7 @@
     $("kpis").replaceChildren(...tiles.map(([label, value, fmt, sub, hero], i) => {
       const v = el("div", { class: "kpi-value" });
       const isLow = (i === 3 && lowLoo) || (i === 4 && lowCross) || (i === 5 && lowSplit);
-      const node = el("div", { class: "kpi reveal" + (hero ? " hero" : "") + (isLow ? " below" : ""), style: `transition-delay:${i * 70}ms` },
+      const node = el("div", { class: "kpi" + (hero ? " hero" : "") + (isLow ? " below" : "") },
         el("div", { class: "kpi-label", text: label }), v, el("div", { class: "kpi-sub", text: sub }));
       countUp(v, value, fmt, i * 70);
       return node;
@@ -1150,7 +1143,7 @@ ${sections}
       try { await navigator.clipboard.writeText(buildReport()); toast("報告已複製（Markdown 格式），可直接貼進文件", "good"); }
       catch { toast("瀏覽器不允許複製到剪貼簿，請改用「報告（Markdown 檔）」", "bad"); }
     },
-    print() { document.querySelectorAll(".reveal").forEach((n) => n.classList.add("in")); setTimeout(() => window.print(), 50); },
+    print() { setTimeout(() => window.print(), 50); },
     json() {
       const clean = S.samples.map((s) => { const o = Object.assign({}, s); delete o._path; delete o._sha; return o; });
       LR.downloadText(`口型原始資料-${stamp()}.json`, JSON.stringify(clean), "application/json");
