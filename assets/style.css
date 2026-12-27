@@ -874,6 +874,20 @@ body.locked .site-foot { visibility: visible; }
 .welcome-link .ico { transition: transform .2s var(--ease); }
 .welcome-link:hover .ico { transform: translateX(3px); }
 .login-form .dialog-h h2 { font-size: 20px; }
+.welcome-brief { display: none; }
+.login-consent { margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.login-consent-h { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 8px; font-size: 14px; }
+.login-consent-h a { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.login-consent .consent-points { gap: 4px; font-size: 13px; line-height: 1.6; }
+.login-consent .consent-check { align-items: center; min-height: 44px; background: var(--surface); }
+.login-consent .consent-check input { margin-top: 0; }
+/* 第一次登入的表單比較長：按鈕固定在視窗底部，不用捲到最下面才按得到 */
+.dialog.login.first { scroll-padding-bottom: 96px; }
+.dialog.login.first .login-foot { position: sticky; bottom: 0; z-index: 2; margin: 16px -22px -22px; padding: 10px 22px 14px; border-top: 1px solid var(--line); background: var(--surface); }
+.dialog.login.first .login-foot .dialog-actions { margin-top: 0; }
+.dialog.login.first .login-foot .dialog-status { margin: 0 0 6px; }
+.dialog.login.first .login-foot .dialog-status:empty { display: none; }
+.dialog.login.first .login-foot .ts-box { margin: 0 0 8px; }
 .dev-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .adv-box { margin-top: 14px; }
 .talk-lips { width: 100%; height: 100%; overflow: visible; }
@@ -888,10 +902,11 @@ body.locked .site-foot { visibility: visible; }
 @keyframes lip-open { 0%, 18%, 100% { transform: scaleY(.15); } 30% { transform: scaleY(1); } 42% { transform: scaleY(.4); } 54% { transform: scaleY(1.2); } 70% { transform: scaleY(.5) scaleX(.85); } 82% { transform: scaleY(.15); } }
 @media (max-width: 720px) {
   .dialog.login.first .login-grid { grid-template-columns: 1fr; }
-  .welcome { border-right: 0; border-bottom: 1px solid var(--line); padding: 20px; }
-  .welcome-mark { width: 84px; height: 56px; }
-  .welcome-title { font-size: 20px; }
-  .welcome-points { gap: 6px; }
+  /* 手機：歡迎區收成標題加一行重點，讓表單早點出現 */
+  .welcome { border-right: 0; border-bottom: 1px solid var(--line); padding: 14px 22px; gap: 4px; }
+  .welcome-mark, .welcome .eyebrow, .welcome-lede, .welcome-points { display: none; }
+  .welcome-title { font-size: 18px; }
+  .welcome-brief { display: block; font-size: 13px; color: var(--ink-2); }
   .welcome-link { margin-top: 4px; }
 }
 

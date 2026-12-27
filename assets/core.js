@@ -1536,11 +1536,12 @@
     retentionYears: Math.max(0, Math.min(10, Number(CFG.retentionYears) || 1)),
     // 只接受 Google 表單網址（host 白名單），避免設定檔被改成奇怪的連結
     contactFormUrl: /^https:\/\/(forms\.gle\/[A-Za-z0-9]{6,40}|docs\.google\.com\/forms\/d\/e\/[A-Za-z0-9_-]{20,120}\/viewform(\?usp=[A-Za-z_]{1,30})?)$/.test(CFG.contactFormUrl || "") ? CFG.contactFormUrl : "",
-    accepted() {
+    /** who 不給就看「現在登入的這個人」；登入前可以用填好的名字先查 */
+    accepted(who = LR.whoami()) {
       try {
         const c = JSON.parse(store.get("localStorage", CONSENT_KEY) || "null");
         // 同意紀錄要是「現在登入的這個人」的，共用裝置換人時要重新同意
-        return c && c.version === this.version && c.who === LR.whoami() ? c : null;
+        return c && c.version === this.version && c.who === who ? c : null;
       } catch { return null; }
     },
     accept() {
@@ -1554,6 +1555,17 @@
       LR.events.dispatchEvent(new Event("consent"));
     },
   };
+
+  const CONSENT_TEXT = { read: "我已閱讀並同意隱私權政策與使用規範", people: "我只會錄自己，或已經取得影片中的人同意" };
+  /** 知情同意的四項重點：登入表單和獨立的同意視窗共用同一份，改內容只改這裡 */
+  function consentPoints() {
+    const E = LR.el, P = LR.policy;
+    return E("ul", { class: "consent-points" },
+      E("li", null, E("strong", { text: "用途：" }), "只用於本專題（辨識訓練與測試、專題報告與展示），報告只用統計數字與嘴型動畫，不公開影片。"),
+      E("li", null, E("strong", { text: "存放：" }), "口型數據在 GitHub 私有 repo、影片在專題負責人的雲端硬碟，只有專題成員看得到。"),
+      E("li", null, E("strong", { text: "期限：" }), `保存到專題總截止日後 ${P.retentionYears} 年，期滿全部刪除。`),
+      E("li", null, E("strong", { text: "權利：" }), "自願參與，可以隨時撤回同意、要求刪除自己的資料。未滿 18 歲需法定代理人同意。"));
+  }
 
   function buildConsentDialog() {
     const E = LR.el;
@@ -1571,16 +1583,12 @@
         E("div", null,
           E("h2", { id: "consentTitle", text: "開始前，請確認這四件事" }),
           E("p", { class: "help", text: `隱私權政策 ${P.version} 版` }))),
-      E("ul", { class: "consent-points" },
-        E("li", null, E("strong", { text: "用途：" }), "只用於本專題（辨識訓練與測試、專題報告與展示），報告只用統計數字與嘴型動畫，不公開影片。"),
-        E("li", null, E("strong", { text: "存放：" }), "口型數據在 GitHub 私有 repo、影片在專題負責人的雲端硬碟，只有專題成員看得到。"),
-        E("li", null, E("strong", { text: "期限：" }), `保存到專題總截止日後 ${P.retentionYears} 年，期滿全部刪除。`),
-        E("li", null, E("strong", { text: "權利：" }), "自願參與，可以隨時撤回同意、要求刪除自己的資料。未滿 18 歲需法定代理人同意。")),
+      consentPoints(),
       E("p", { class: "consent-links" },
         E("a", { href: "privacy.html", target: "_blank", rel: "noopener" }, "閱讀完整的隱私權與使用規範", LR.icon("external", 13)),
         P.contactFormUrl ? E("a", { href: P.contactFormUrl, target: "_blank", rel: "noopener noreferrer" }, "隱私權請求表單", LR.icon("external", 13)) : null),
-      E("label", { class: "check consent-check" }, c1, E("span", { text: "我已閱讀並同意隱私權政策與使用規範" })),
-      E("label", { class: "check consent-check" }, c2, E("span", { text: "我只會錄自己，或已經取得影片中的人同意" })),
+      E("label", { class: "check consent-check" }, c1, E("span", { text: CONSENT_TEXT.read })),
+      E("label", { class: "check consent-check" }, c2, E("span", { text: CONSENT_TEXT.people })),
       E("div", { class: "dialog-actions" }, no, E("span", { class: "spacer" }), ok));
     const dlg = E("dialog", { class: "dialog", "aria-labelledby": "consentTitle" }, form);
     LR.openConsent = () => { c1.checked = false; c2.checked = false; sync(); if (!dlg.open) dlg.showModal(); };
@@ -1646,7 +1654,9 @@
         E("li", null, LR.icon("micoff", 18), E("span", null, E("strong", { text: "不錄聲音" }), "，預設只存嘴巴特寫")),
         E("li", null, LR.icon("clock", 18), E("span", null, E("strong", { text: "一句約 3 秒" }), "，跟著畫面提示念就好")),
         E("li", null, LR.icon("shield", 18), E("span", null, E("strong", { text: "隨時可以撤回" }), "，也能要求刪除自己的資料"))),
-      E("a", { class: "welcome-link", href: "privacy.html" }, "先看隱私權政策", LR.icon("arrow", 14)));
+      E("p", { class: "welcome-brief", text: "不錄聲音・預設只存嘴巴・可隨時撤回" }),
+      // 另開分頁，回來時已經填好的名字和通關碼還在
+      E("a", { class: "welcome-link", href: "privacy.html", target: "_blank", rel: "noopener" }, "先看隱私權政策", LR.icon("external", 14)));
 
     // 通關碼
     const rememberTeam = E("input", { type: "checkbox", id: "setTeamRemember" });
@@ -1655,6 +1665,21 @@
       field("setCode", "團隊通關碼", { type: "password", autocomplete: "off", spellcheck: "false", maxlength: "100", placeholder: "向專題負責人索取" }),
       E("label", { class: "check", style: "margin-top:12px" }, rememberTeam, E("span", { text: "記住通關碼（公用電腦請勿勾選）" }))
     );
+
+    // 知情同意：第一次登入時直接在這裡勾，不用登入後再跳一個視窗。
+    // 獨立的同意視窗（buildConsentDialog）仍然保留：政策改版、改名字、撤回同意、開發者登入時用
+    const agree = (id, text) => {
+      const box = E("input", { type: "checkbox", id, "aria-describedby": id + "Err" });
+      return [box, E("div", null, E("label", { class: "check consent-check" }, box, E("span", { text })),
+        E("p", { class: "field-err", id: id + "Err", role: "alert", hidden: true }))];
+    };
+    const [agreeRead, agreeReadRow] = agree("setAgreeRead", CONSENT_TEXT.read);
+    const [agreePeople, agreePeopleRow] = agree("setAgreePeople", CONSENT_TEXT.people);
+    const consentBox = E("section", { class: "login-consent", "aria-labelledby": "setConsentTitle" },
+      E("div", { class: "login-consent-h" },
+        E("strong", { id: "setConsentTitle", text: "第一次使用，請確認這四件事" }),
+        E("a", { href: "privacy.html", target: "_blank", rel: "noopener" }, `完整條款（${LR.policy.version} 版）`, LR.icon("external", 13))),
+      consentPoints(), agreeReadRow, agreePeopleRow);
 
     // 開發者（志願者用不到，收在「進階」裡）
     const rememberDev = E("input", { type: "checkbox", id: "setRemember" });
@@ -1689,8 +1714,10 @@
     const sub = E("p", { class: "help", text: "通關碼請向專題負責人索取，不需要註冊帳號。" });
     const form = E("form", { class: "dialog-body login-form", method: "dialog", novalidate: true },
       E("div", { class: "dialog-h" }, title, sub),
-      teamBox, devBox, advBox, tsBox, status,
-      E("div", { class: "dialog-actions" }, btnOff, E("span", { class: "spacer" }), btnCancel, btnSave));
+      teamBox, devBox, advBox, consentBox,
+      // 人機驗證框和狀態跟按鈕放在一起：按鈕固定在底部時，要勾的東西才不會落在畫面外
+      E("div", { class: "login-foot" }, tsBox, status,
+        E("div", { class: "dialog-actions" }, btnOff, E("span", { class: "spacer" }), btnCancel, btnSave)));
     const dlg = E("dialog", { class: "dialog login", "aria-labelledby": "setTitle" }, E("div", { class: "login-grid" }, welcome, form));
     const $f = (id) => form.querySelector("#" + id);
 
@@ -1704,9 +1731,17 @@
       toDev.hidden = m === "github" || !devEnabled;
       adminWrap.hidden = m !== "team";
       if (m === "github") advBox.open = true;
-      dlg.querySelector(".btn-label").textContent = m === "team" ? (LR.mode() ? "儲存" : "登入") : "連線並儲存";
+      syncConsent();
       clearErrors();
     };
+    const typedName = () => LR.cleanText($f("setName").value, 30);
+    // 這個名字在這台裝置上已經同意過目前版本，就不用再勾一次
+    const needConsent = () => tab === "team" && !LR.mode() && !LR.policy.accepted(typedName() || "訪客");
+    function syncConsent() {
+      const need = needConsent();
+      consentBox.hidden = !need;
+      dlg.querySelector(".btn-label").textContent = tab !== "team" ? "連線並儲存" : LR.mode() ? "儲存" : need ? "同意並登入" : "登入";
+    }
     toDev.addEventListener("click", () => { setTab("github"); $f("setOwner").focus(); });
     backToTeam.addEventListener("click", () => { setTab("team"); $f("setCode").focus(); });
 
@@ -1758,6 +1793,8 @@
       advBox.open = isAdmin;
       rememberDev.checked = LR.settings.remembered();
       rememberTeam.checked = t ? LR.team.remembered() : false;
+      agreeRead.checked = false;
+      agreePeople.checked = false;
       btnOff.hidden = !LR.mode();
       btnCancel.hidden = !LR.mode(); // 還沒登入就不能取消
       setTab(LR.mode() === "github" ? "github" : "team");
@@ -1778,6 +1815,7 @@
       LR.toast("已登出，通關碼與 token 已從這個瀏覽器移除", "info");
     });
     form.addEventListener("input", (e) => {
+      if (e.target.id === "setName") syncConsent();
       if (e.target.getAttribute && e.target.getAttribute("aria-invalid")) {
         e.target.removeAttribute("aria-invalid");
         const err = $f(e.target.id + "Err");
@@ -1797,11 +1835,18 @@
       status.textContent = "連線中…";
       try {
         if (tab === "team") {
-          const name = LR.cleanText($f("setName").value, 30);
+          const name = typedName();
           const code = $f("setCode").value.trim() || (LR.team.get() || {}).code || "";
           // 已經是管理員、這次沒重填：沿用原本的管理員密碼，改名字不會被降成一般成員
           const admin = $f("setAdmin").value.trim() || LR.team.adminCode();
           if (!code) return fail("請輸入團隊通關碼", "setCode");
+          const consenting = needConsent();
+          if (consenting && !(agreeRead.checked && agreePeople.checked)) {
+            // 兩個都沒勾就都標出來，最後把游標放在第一個
+            if (!agreePeople.checked) fail("請先勾選這一項，才能登入", "setAgreePeople");
+            if (!agreeRead.checked) fail("請先勾選這一項，才能登入", "setAgreeRead");
+            return;
+          }
           if (!uploadUrl) return fail("網站沒有設定後端服務網址，請聯絡專題負責人");
           LR.settings.save(Object.assign({}, cur, { uploadUrl }), LR.settings.token(), LR.settings.remembered());
           let session = null;
@@ -1818,6 +1863,8 @@
           LR.team.save(code, name, rememberTeam.checked);
           LR.team.setAdmin(admin);
           if (session) LR.session.save(session, rememberTeam.checked);
+          // 登入成功、名字存好之後才記同意：同意紀錄要綁這個人，登入失敗也不能留下紀錄
+          if (consenting) LR.policy.accept();
           dlg.close();
           LR.events.dispatchEvent(new Event("connection"));
           LR.toast(`歡迎${name ? "，" + name : ""}！${admin ? "已用管理員身分登入" : "可以開始錄了"}`, "good");
