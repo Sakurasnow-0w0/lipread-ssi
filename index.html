@@ -1591,7 +1591,7 @@
       }, () => { fbBtn.textContent = "加入資料庫"; });
     });
     $("recogResult").replaceChildren(
-      trial ? trialBanner(trial) : null,
+      ...(trial ? [trialBanner(trial)] : []),
       el("div", { class: "recog-top" },
         el("div", { class: "recog-say" }, el("small", { text: "看起來是" }),
           // 子集字型沒收的字：整句改用黑體，不要一句混兩種字
