@@ -1,7 +1,7 @@
 # 交接審查文件：無聲溝通專題網站
 
 > 給接手審查或維護的人（或另一個 AI 工作階段）。
-> 最後更新：2026-12-26，後端 v5.2（前端更新至 PR #14）。對應的 commit 請看 `git log -1 -- docs/HANDOFF.md`（文件改版時一定會留下 commit）。
+> 最後更新：2026-12-27，後端 v5.2（前端更新至 PR #16）。對應的 commit 請看 `git log -1 -- docs/HANDOFF.md`（文件改版時一定會留下 commit）。
 
 ---
 
@@ -157,7 +157,7 @@ node tests/core.test.js
 ```
 
 - `tests/backend.test.js`：用假的 Apps Script 環境跑 79 項檢查（含 Turnstile 登入與通行證、登入名額、鎖忙碌時拒絕）。Node 裡請求是一個一個跑，**沒辦法驗證加鎖在真正同時送出時的效果**，這部分要另外部署測試版實測。
-- `tests/core.test.js`：用輕量沙盒載入 `assets/core.js`、`assets/phrases.js`、`assets/fonts/kai-chars.js`，驗證 DTW 與距離矩陣、留一法／8:2 切分／跨錄製者評估、Precision／Recall／F1 摘要、即時取樣與前處理、樣本驗證、CSV 防公式注入、設定與通行證規則，以及句庫與楷體字型子集一致性。
+- `tests/core.test.js`：用輕量沙盒載入 `assets/core.js`、`assets/phrases.js`、`assets/fonts/kai-chars.js`，跑 61 項檢查，驗證 DTW 與距離矩陣、留一法／8:2 切分／跨錄製者評估、Precision／Recall／F1 摘要、即時取樣與前處理、樣本驗證、CSV 防公式注入、設定與通行證規則、句庫與楷體字型子集一致性，以及全站 6 頁內嵌腳本語法與靜態安全檢查（與後端 79 項合計 140 項全數通過）。
 
 ### 前端（本機，不碰正式後端）
 
@@ -240,7 +240,14 @@ window.fetch = async (url, opts = {}) => {
 ## 10. 目前狀態
 
 - 後端 v5.2（`doGet` 回傳 `version: 5.2` 與 `turnstile: true/false`）；修正內容見 SECURITY.md
-- 前端已更新至 PR #14：錄影頁溝通板風格（PR #2–#3）、上傳雙段並行與兩層進度條＋IndexedDB 樣本快取（PR #4）、全站用詞精簡與窄螢幕排版修正（PR #5）、管理員密碼收進進階設定＋自繪勾選框（PR #6）、開發者入口改 `?dev`（PR #7）、12 月 5 組兩字詞置頂與楷體子集補字（PR #8）、抓到臉型自動平滑放大與置中對齊（PR #12）、文件補齊（PR #13）、分析報告混淆矩陣升級（8:2 切分、Precision／Recall／F1、次數／百分比切換、PNG 與獨立離線 HTML 報告頁匯出，PR #14）
+- 前端已更新至 PR #16：錄影頁溝通板風格（PR #2–#3）、上傳雙段並行與兩層進度條＋IndexedDB 樣本快取（PR #4）、全站用詞精簡與窄螢幕排版修正（PR #5）、管理員密碼收進進階設定＋自繪勾選框（PR #6）、開發者入口改 `?dev`（PR #7）、12 月 5 組兩字詞置頂與楷體子集補字（PR #8）、抓到臉型自動平滑放大與置中對齊（PR #12）、文件補齊（PR #13）、分析報告混淆矩陣升級（8:2 切分、Precision／Recall／F1、次數／百分比切換、PNG 與獨立離線 HTML 報告頁匯出，PR #14）、新增前端核心自動測試＋修正 4 處邊界問題（`validateSample` 保留 `quality.source`、`report.html` 切換身分競態與批次刪除錯誤紀錄、`index.html` 零距離 `NaN%`、`schedule.html` 進階設定說明）並同步 PR #14 文件（PR #15，`013d9c1`）、修正 `log.html` 切到系統活動時的類型篩選死角與補齊 `assets/style.css` 的 `.btn[aria-disabled="true"]` 樣式（PR #16，`48c0624`）
+- 自動測試目前共 140 項通過：`tests/backend.test.js` 79 項＋`tests/core.test.js` 61 項
+- 介面優化進度：本機假 Demo 已更新至第 2 版（`_demo/ui-polish-demo.html`，不進版控，採納 UX 審查建議），待確認方向後再分批實作
+- 尚開啟中、未處理的 PR（保留不動）：
+  - PR #9（`claude/project-thread-cf9ce0`）：溝通板顯示每人每詞錄製進度（n/30）
+  - PR #10（`claude/project-thread-iji0bw`）：8:2 切分：依錄製者分層、多組切分平均（建立在 PR #14 之上）
+  - PR #11（`claude/project-thread-yvyz8g`）：辨識測試：加入實測模式與實測紀錄（每詞 10 次、正確率、匯出）
+- 12 月實驗樣本現況：私有資料 repo `data/samples/` 目前已有 26 個樣本 JSON 檔（目標為 5 個詞 × 2 人 × 30 次＝300 段，尚未錄完；不含組員個資與樣本內容明細）
 - 資料 repo 已有 `data/schedule.json`（交接文件匯入的 9 項待辦）
 - 隱私權請求表單：`assets/config.js` 的 `contactFormUrl`；刻意不放信箱，避免公開 repo 被掃信箱
 - 隱私權政策版本 `2026-11-20`（加入 Cloudflare Turnstile 說明）；改內容時請同時改 `config.js` 的 `privacyVersion` 和指令碼屬性 `PRIVACY_VERSION`，所有人會被要求重新同意
