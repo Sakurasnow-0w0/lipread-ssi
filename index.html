@@ -850,20 +850,42 @@
   }
 
   // 溝通板：first: true 的那組是頂端固定的一排核心詞（白底），其他組依序用五個類別色；資料庫裡句庫以外的內容放最後
+  // 目前錄製者每個詞錄了幾段（資料庫裡已存的，不含還沒上傳的）
+  function mineCounts() {
+    const me = LR.cleanText($("gSpeaker").value, LR.MAX_SPEAKER), m = new Map();
+    if (me) for (const s of S.samples) if (s.speaker === me) m.set(s.label, (m.get(s.label) || 0) + 1);
+    return { me, m };
+  }
+
   function renderBank() {
-    const counts = labelCounts();
+    const counts = labelCounts(), mine = mineCounts();
     const inBank = new Set(PHRASES.flatMap((c) => c.items));
     const extra = [...counts.keys()].filter((l) => !inBank.has(l));
     let ci = 0;
-    const groups = PHRASES.map((c) => ({ name: c.first ? "先錄這幾句" : c.cat, cls: c.first ? "core" : "cat-" + ((ci++ % 5) + 1), items: c.items }));
-    if (extra.length) groups.push({ name: "資料庫裡的其他內容", cls: "extra", items: extra });
-    $("gBank").replaceChildren(...groups.map((g) => el("div", { class: "rec-grp " + g.cls, role: "group", "aria-label": g.name },
-      el("div", { class: "rec-grp-name", "aria-hidden": "true" }, el("i", null), g.name),
-      el("div", { class: "rec-tiles" }, g.items.map((p) => tile(p, counts.get(p) || 0))))));
+    const groups = PHRASES.map((c) => ({ name: c.first ? "先錄這幾句" : c.cat, cls: c.first ? "core" : "cat-" + ((ci++ % 5) + 1), items: c.items, goal: c.goal > 0 ? c.goal : 0 }));
+    if (extra.length) groups.push({ name: "資料庫裡的其他內容", cls: "extra", items: extra, goal: 0 });
+    $("gBank").replaceChildren(...groups.map((g) => {
+      const showGoal = g.goal && mine.me;
+      const done = showGoal ? g.items.filter((p) => (mine.m.get(p) || 0) >= g.goal).length : 0;
+      return el("div", { class: "rec-grp " + g.cls, role: "group", "aria-label": g.name },
+        el("div", { class: "rec-grp-name", "aria-hidden": "true" }, el("i", null), g.name,
+          showGoal ? el("span", { class: "rec-goal-sum", text: `${mine.me} 已達標 ${done}/${g.items.length} 詞（每詞 ${g.goal} 次）` }) : null),
+        el("div", { class: "rec-tiles" }, g.items.map((p) => showGoal ? goalTile(p, mine.m.get(p) || 0, g.goal, mine.me) : tile(p, counts.get(p) || 0))));
+    }));
   }
   function tile(p, n) {
     const b = el("button", { type: "button", class: "rec-tile", "aria-pressed": String(p === G.phrase), "aria-label": n ? `${p}，已有 ${n} 段` : p },
       p, n ? el("span", { class: "n", "aria-hidden": "true", text: String(n) }) : null);
+    b.addEventListener("click", () => setPhrase(p, true));
+    return b;
+  }
+  // 有目標次數的詞：角落顯示這位錄製者的進度，底部一條進度條，達標打勾
+  function goalTile(p, n, goal, me) {
+    const ok = n >= goal;
+    const b = el("button", { type: "button", class: "rec-tile goal" + (ok ? " ok" : ""), "aria-pressed": String(p === G.phrase),
+      "aria-label": `${p}，${me} 已錄 ${n} 段，目標 ${goal} 段${ok ? "，已達標" : ""}` },
+      p, el("span", { class: "n", "aria-hidden": "true", text: ok ? `✓ ${n}` : `${n}/${goal}` }),
+      el("span", { class: "bar", "aria-hidden": "true", style: `--p:${Math.min(1, n / goal)}` }));
     b.addEventListener("click", () => setPhrase(p, true));
     return b;
   }
@@ -896,13 +918,17 @@
     updateRecBtn();
   }
 
-  // 挑少人錄的：越少人錄過越容易被抽到，first: true 那組的權重加倍
+  // 挑少人錄的：越少人錄過越容易被抽到，first: true 那組的權重加倍；
+  // 目前錄製者還有沒達標的詞時，只抽那些詞，自己錄越少的越容易被抽到
   $("gRandom").addEventListener("click", () => {
-    const counts = labelCounts();
-    let pool = PHRASES.flatMap((c) => c.items.map((p) => ({ p, first: !!c.first })));
+    const counts = labelCounts(), mine = mineCounts();
+    let pool = PHRASES.flatMap((c) => c.items.map((p) => ({ p, first: !!c.first, goal: c.goal > 0 ? c.goal : 0 })));
+    // 有目標次數的組：這位錄製者全部達標前，只從還沒達標的詞裡抽
+    const todo = mine.me ? pool.filter((x) => x.goal && (mine.m.get(x.p) || 0) < x.goal) : [];
+    if (todo.length) pool = todo;
     if (pool.length > 1) pool = pool.filter((x) => x.p !== G.phrase);
     if (!pool.length) return;
-    const w = pool.map((x) => (x.first ? 2 : 1) / Math.pow(1 + (counts.get(x.p) || 0), 2));
+    const w = pool.map((x) => todo.length ? 1 / Math.pow(1 + (mine.m.get(x.p) || 0), 2) : (x.first ? 2 : 1) / Math.pow(1 + (counts.get(x.p) || 0), 2));
     let r = Math.random() * w.reduce((a, b) => a + b, 0);
     let pick = pool[pool.length - 1];
     for (let i = 0; i < pool.length; i++) { r -= w[i]; if (r <= 0) { pick = pool[i]; break; } }
@@ -949,7 +975,7 @@
     updateCoach();
   }
   $("gSpeaker").addEventListener("change", () => LR.store.set("localStorage", "lr-speaker", LR.cleanText($("gSpeaker").value, LR.MAX_SPEAKER)));
-  $("gSpeaker").addEventListener("input", () => { $("gSpeaker").removeAttribute("aria-invalid"); updateCoach(); });
+  $("gSpeaker").addEventListener("input", () => { $("gSpeaker").removeAttribute("aria-invalid"); updateCoach(); renderBank(); });
   LR.events.addEventListener("connection", prefillSpeaker);
 
   // 同一句連續錄幾次：點一下換 1／3／5／10 次
