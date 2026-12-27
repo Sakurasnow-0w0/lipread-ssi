@@ -602,26 +602,45 @@
     return h >>> 0;
   }
 
-  /** mode = "loo"（留一法）、"cross"（跨錄製者：只用其他人的範本）或 "split8020"（各詞依雜湊固定切 8:2）。 */
-  LR.evaluate = function (samples, D, mode) {
+  /**
+   * 8:2 切分：依「內容 × 錄製者」分層，每組取 20% 當評估、其餘當訓練（範本）。
+   * 每人每詞 30 段 → 24 訓練＋6 評估；同一人的錄影不會全落在同一邊。只有 1 段的組合全部放訓練。
+   * 順序由「seed:樣本 id」的雜湊決定：同一個 seed 每次重新載入、新增別的樣本，原本的分組都不變。
+   * 回傳和 samples 同長度的陣列，值為 "train" 或 "test"。
+   */
+  LR.splitSamples = function (samples, opts) {
+    const o = opts || {};
+    const testRatio = o.testRatio == null ? 0.2 : o.testRatio;
+    const seed = String(o.seed == null ? 1 : o.seed);
+    const groups = new Map();
+    samples.forEach((s, i) => {
+      const key = s.label + "\u0000" + (s.speaker || "");
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(i);
+    });
+    const out = samples.map(() => "train");
+    for (const idx of groups.values()) {
+      if (idx.length < 2) continue;
+      const nTest = Math.min(idx.length - 1, Math.max(1, Math.round(idx.length * testRatio)));
+      idx.map((i) => ({ i, h: hashId(seed + ":" + samples[i].id) }))
+        .sort((a, b) => a.h - b.h || a.i - b.i)
+        .slice(0, nTest).forEach((x) => { out[x.i] = "test"; });
+    }
+    return out;
+  };
+
+  /**
+   * mode = "loo"（留一法）、"cross"（跨錄製者：只用其他人的範本）或 "split8020"（8:2 切分）。
+   * split8020 時 opts 可給 { split }（LR.splitSamples 的結果）或 { seed }，都沒給就用 seed 1。
+   */
+  LR.evaluate = function (samples, D, mode, opts) {
     const n = samples.length, out = [];
     if (mode === "split8020") {
-      const byLabel = new Map();
-      for (let i = 0; i < n; i++) {
-        const l = samples[i].label;
-        if (!byLabel.has(l)) byLabel.set(l, []);
-        byLabel.get(l).push(i);
-      }
+      const o = opts || {};
+      const split = o.split || LR.splitSamples(samples, { seed: o.seed });
+      if (split.length !== n) throw new Error("8:2 切分和樣本數量不一致");
       const trainIdx = [], testIdx = [];
-      for (const idxs of byLabel.values()) {
-        if (idxs.length < 2) continue;
-        const sorted = idxs.slice().sort((a, b) => hashId(samples[a].id) - hashId(samples[b].id) || a - b);
-        const testN = Math.max(1, Math.round(sorted.length * 0.2));
-        for (let k = 0; k < sorted.length; k++) {
-          if (k < testN) testIdx.push(sorted[k]);
-          else trainIdx.push(sorted[k]);
-        }
-      }
+      split.forEach((v, i) => (v === "test" ? testIdx : trainIdx).push(i));
       for (const i of testIdx) {
         const s = samples[i];
         let best = -1, bd = Infinity, hasTruth = false;

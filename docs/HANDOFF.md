@@ -52,7 +52,7 @@ Google Apps Script（Code.gs）
 
 1. **引導錄影**（`index.html` 的 `tab-guide`）：溝通板選句（`phrases.js` 中 `first: true` 為頂端核心詞組，「挑少人錄的」會加權抽選）→ `getUserMedia` 開前鏡頭 → 依裝置效能動態調整間隔（90–300ms）執行 `LR.checkFrame` 做對位檢查（同時回傳 `lipPts` 供 `#gLips` 疊圖顯示、不錄進影片，以及 `face` 供 `#gStage` 自動平滑放大與置中對齊，上限 2.5 倍、影片貼邊時由橢圓框平滑貼合整顆頭中心，錄影期間鎖定畫面）→ 錄影時以 `requestVideoFrameCallback`（沒有就用 `requestAnimationFrame`）逐格 `LR.analyzeFrame` 抓特徵，記下「偵測完成時」距離開始錄影的毫秒數 → `LR.fromLiveSamples` 以每 40ms 一個取樣點，取**時間 ≤ 取樣點的最後一格**（不是最接近的一格；格子不夠新時也不會算漏抓，見 SECURITY.md）→ 「只錄嘴巴」開啟時，MediaRecorder 錄的是 `#gCrop` canvas 的 `captureStream`（跟著嘴巴裁切），否則錄原始鏡頭串流。樣本的 `quality.source` 記為 `"live"`。
 2. **上傳影片**（`tab-upload`）：選現成影片 → `LR.extract` 用 `<video>` 逐格 seek 到 `(i+0.5)/25` 秒抓特徵（`quality.source` 記為 `"file"`；引導錄影的影片已帶 `q.pre`，會跳過這步）→ 網路部分最多 2 段並行執行 `LR.drive.upload`（base64）→ `LR.gh.putSample`，並以兩層進度條顯示進度（實心＝伺服器已回覆完成、斜紋＝依實測速度估計；因 Apps Script 不回應 CORS 預檢，無法掛 `xhr.upload.onprogress`）。存樣本失敗時：團隊模式由後端把剛上傳的影片丟進垃圾桶，開發者模式由前端呼叫 `trash`。
-3. **分析報告**（`report.html`）：讀全部樣本（樣本內容快取於瀏覽器 IndexedDB `LR.blobStore`，登出時清空）→ `LR.distanceMatrix` 兩兩 DTW（O(N²)）→ 留一法／8:2 分層切分（依樣本 id 雜湊固定切分、可重現）／跨錄製者評估 → 混淆矩陣（次數／百分比切換、點格篩選與載入嘴型重播、PNG 圖檔匯出）、Precision／Recall／F1 表、嘴型重播、資料集覆蓋、使用統計、獨立離線 HTML 報告頁／CSV／Markdown／PDF／JSON 匯出。
+3. **分析報告**（`report.html`）：讀全部樣本（樣本內容快取於瀏覽器 IndexedDB `LR.blobStore`，登出時清空）→ `LR.distanceMatrix` 兩兩 DTW（O(N²)）→ 留一法／8:2 分層切分（`LR.splitSamples` 依「內容 × 錄製者」分層，用樣本 id＋seed 的雜湊固定分組、可重現；「換一組切分」與 10 組平均重用距離表，不重跑 DTW）／跨錄製者評估 → 混淆矩陣（次數／百分比切換、點格篩選與載入嘴型重播、PNG 圖檔匯出）、Precision／Recall／F1 表、嘴型重播、資料集覆蓋、使用統計、獨立離線 HTML 報告頁／CSV／Markdown／PDF／JSON 匯出。
 4. **日程**（`schedule.html`）：以「操作」送後端（`scheduleOp`），後端加鎖讀最新 `schedule.json` 再套用、寫回。
 5. **日誌**（`log.html`）：手寫日誌一篇一檔；系統活動是解析資料 repo 的 commit 訊息（後端寫 commit 前會把使用者字串裡的 `・（）()` 拿掉，避免偽造）。
 
@@ -154,6 +154,7 @@ Google Apps Script（Code.gs）
 ```bash
 node tests/backend.test.js
 node tests/core.test.js
+node tests/split.test.js   # 8:2 切分與評估（前端純計算）
 ```
 
 - `tests/backend.test.js`：用假的 Apps Script 環境跑 79 項檢查（含 Turnstile 登入與通行證、登入名額、鎖忙碌時拒絕）。Node 裡請求是一個一個跑，**沒辦法驗證加鎖在真正同時送出時的效果**，這部分要另外部署測試版實測。

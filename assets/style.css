@@ -357,9 +357,14 @@ select.input { padding: 7px 10px; font-size: 14px; width: auto; }
 .axis-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
 
 /* ───────── KPI ───────── */
-.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+.kpis { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
 @media (max-width: 1000px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.split-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: -4px 0 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
+.split-bar p { margin: 0; }
+.split-bar #splitInfo { flex: 1 1 260px; font-size: 14px; }
+.split-bar .help { flex: 1 1 100%; order: 3; }
+.split-bar[hidden] { display: none; }
 .kpi { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; min-width: 0; }
 .kpi-label { font-size: 13px; color: var(--ink-2); font-weight: 550; }
 .kpi-value { font-size: 30px; font-weight: 700; line-height: 1.2; margin-top: 4px; }
